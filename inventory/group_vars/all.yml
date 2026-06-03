@@ -1,0 +1,17 @@
+---
+# Defaults applied to every host in the pgwaam shop inventory.
+#
+# Per-host facts (ansible_host, ansible_user, sensors, services, ...) live in
+# the GENERATED inventory/hosts.yml. Keep durable, hand-maintained policy here.
+
+# How long the TCP port probe waits per port before calling a host RED.
+reachability_probe_timeout: 3
+
+# How long the ICMP probe waits (seconds) and how many echoes to send.
+reachability_ping_timeout: 2
+reachability_ping_count: 1
+
+# SSH defaults. The shop uses key-based auth where possible; the EdgeRouter /
+# EdgeSwitch ('ubnt') creds live in `pass` (see credential_ref host var) and
+# are intentionally NOT stored here.
+ansible_ssh_common_args: "-o ConnectTimeout=5 -o StrictHostKeyChecking=no"

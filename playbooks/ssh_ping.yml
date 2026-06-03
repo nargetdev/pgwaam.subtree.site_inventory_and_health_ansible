@@ -1,0 +1,29 @@
+---
+# SSH-level liveness for the hosts that actually have a shell.
+#
+#   ssh_hosts minus network_devices -> ansible.builtin.ping
+#       (full SSH connect + Python interpreter round-trip): soma, pop-os,
+#       and the ssh-enabled Pis (id1-cm5, id2-rpi4, pi3m50).
+#
+#   network_devices -> raw 'echo' over SSH
+#       The EdgeRouter (EdgeOS) and EdgeSwitch may have no usable Python, so
+#       the ping module would mis-report; a raw command is the honest probe.
+#
+# Both plays use ignore_unreachable so one dead host never aborts the sweep —
+# the per-host ok/unreachable lines ARE the GREEN/RED signal.
+- name: SSH ping (hosts with a Python shell)
+  hosts: ssh_hosts:!network_devices
+  gather_facts: false
+  ignore_unreachable: true
+  tasks:
+    - name: ansible.builtin.ping
+      ansible.builtin.ping:
+
+- name: Raw SSH liveness (network appliances)
+  hosts: network_devices
+  gather_facts: false
+  ignore_unreachable: true
+  tasks:
+    - name: raw echo over SSH
+      ansible.builtin.raw: echo pgwaam-ok
+      changed_when: false
