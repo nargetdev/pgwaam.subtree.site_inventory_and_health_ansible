@@ -1,1 +1,11 @@
+# The live/redacted edge-devices.toml source of truth (with real MACs).
 inventory_prior/
+
+# Orchestration scaffolding — not part of the project.
+.ao/
+.claude/
+
+# Python / ansible local artifacts.
+.venv/
+__pycache__/
+*.retry

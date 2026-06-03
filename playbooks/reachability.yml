@@ -1,0 +1,118 @@
+---
+# ===========================================================================
+# RED/GREEN validation (1) from AGENTS_BACKLOG/ansible_inventory-feat.md:
+#   "ansible run is able to talk to all devices"
+#
+# Devices in this shop are heterogeneous, so reachability is layered and we
+# pick the right mechanism per device class:
+#
+#   * EVERY host  -> ICMP echo (does it answer a ping?) + TCP probe of its
+#                    reachability_tcp_ports (22 for SSH hosts, 81 for ESP32
+#                    MJPEG cams, stream ports for headless Pis).
+#   * ssh_hosts   -> ansible.builtin.ping (real SSH + Python round-trip) via
+#                    playbooks/ssh_ping.yml / the wrapper script. ESP32 cams
+#                    have NO shell, so they are intentionally probe-only.
+#
+# This play runs entirely from the control node (connection: local) so it
+# works even when SSH is impossible — ICMP/TCP need no agent on the target.
+# It NEVER fails the run on an unreachable host; the deliverable is an honest
+# GREEN/RED report. Use --limit / -e fail_on_required=true to gate CI.
+# ===========================================================================
+- name: Reachability sweep (ICMP + TCP) for every pgwaam device
+  hosts: all
+  gather_facts: false
+  connection: local
+  vars:
+    # Override at runtime: -e fail_on_required=true  -> non-zero exit if any
+    # device in the 'required' group is RED.
+    fail_on_required: false
+  tasks:
+    - name: Detect control-node OS (ping flags differ on macOS vs Linux)
+      ansible.builtin.command: uname -s
+      register: _uname
+      run_once: true
+      changed_when: false
+
+    - name: Build a portable ICMP command
+      ansible.builtin.set_fact:
+        # macOS ping -W is milliseconds; Linux ping -W is seconds.
+        _ping_cmd: >-
+          ping -c {{ reachability_ping_count }}
+          {% if 'Darwin' in _uname.stdout %}-W {{ (reachability_ping_timeout | int) * 1000 }}{% else %}-W {{ reachability_ping_timeout | int }}{% endif %}
+          {{ ansible_host }}
+
+    - name: ICMP echo probe
+      ansible.builtin.command: "{{ _ping_cmd }}"
+      register: _icmp
+      changed_when: false
+      failed_when: false
+
+    - name: TCP port probe (reachability_tcp_ports)
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: "{{ item }}"
+        timeout: "{{ reachability_probe_timeout }}"
+        state: started
+      loop: "{{ reachability_tcp_ports | default([]) }}"
+      register: _tcp
+      # NB: use ignore_errors (NOT failed_when:false) so each result keeps its
+      # real `failed` flag — a timed-out port must stay failed=true, otherwise
+      # tcp_ports_up would rubber-stamp every port as open.
+      ignore_errors: true
+      changed_when: false
+
+    - name: Record per-host reachability facts
+      ansible.builtin.set_fact:
+        icmp_ok: "{{ _icmp.rc == 0 }}"
+        tcp_ports_up: >-
+          {{ _tcp.results | default([])
+             | selectattr('failed', 'equalto', false)
+             | map(attribute='item') | list }}
+        tcp_ports_down: >-
+          {{ _tcp.results | default([])
+             | selectattr('failed', 'equalto', true)
+             | map(attribute='item') | list }}
+
+    - name: Derive an overall GREEN/RED verdict per host
+      ansible.builtin.set_fact:
+        # A host is GREEN if it answered ICMP OR at least one of its declared
+        # ports is open. Hosts with no declared ports rely on ICMP alone.
+        reachable: "{{ icmp_ok or (tcp_ports_up | length > 0) }}"
+
+# ---------------------------------------------------------------------------
+# Consolidated report — one place, run once, reads every host's facts.
+# ---------------------------------------------------------------------------
+- name: Reachability report
+  hosts: all
+  gather_facts: false
+  connection: local
+  tasks:
+    - name: Render GREEN/RED table
+      run_once: true
+      ansible.builtin.debug:
+        msg: "{{ _report.split('\n') }}"
+      vars:
+        _rows: >-
+          {{ ansible_play_hosts_all
+             | map('extract', hostvars)
+             | list }}
+        _report: |-
+          ===== pgwaam reachability ({{ site_id }} / {{ subnet }}) =====
+          {% for h in ansible_play_hosts_all | sort %}
+          {% set hv = hostvars[h] %}
+          {{ '%-7s' | format('GREEN' if hv.reachable else 'RED') }} {{ '%-10s' | format(h) }} {{ '%-15s' | format(hv.ansible_host) }} icmp={{ 'up' if hv.icmp_ok else 'down' }} tcp_up={{ hv.tcp_ports_up | default([]) }} tcp_down={{ hv.tcp_ports_down | default([]) }}{{ ' [required]' if hv.required | default(false) else '' }}
+          {% endfor %}
+          ------------------------------------------------------------
+          GREEN: {{ ansible_play_hosts_all | map('extract', hostvars) | selectattr('reachable') | list | length }}/{{ ansible_play_hosts_all | length }}   RED required: {{ ansible_play_hosts_all | map('extract', hostvars) | selectattr('required', 'defined') | selectattr('required') | rejectattr('reachable') | list | length }}
+
+    - name: Fail when a REQUIRED device is unreachable (opt-in gate)
+      run_once: true
+      when: fail_on_required | default(false) | bool
+      ansible.builtin.assert:
+        that:
+          - >-
+            (ansible_play_hosts_all | map('extract', hostvars)
+             | selectattr('required', 'defined') | selectattr('required')
+             | rejectattr('reachable') | list | length) == 0
+        fail_msg: "One or more REQUIRED devices are unreachable (RED)."
+        success_msg: "All REQUIRED devices are reachable (GREEN)."
