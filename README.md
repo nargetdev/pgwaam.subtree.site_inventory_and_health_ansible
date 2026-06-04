@@ -32,6 +32,12 @@ make inventory TOML=/path/to/edge-devices.toml  # explicit source
 The generator never invents IPs — it computes them from `subnet` + `octet`, so
 the committed inventory is fully reproducible from the TOML.
 
+**Host override:** when a device is reached by a name rather than its lease IP,
+set `ansible_host` on its `[[edge]]` entry to override the derived address (and
+`ssh_user` for the login). For example `imx-96` answers as
+`notbroken@notbroken.local`, so its entry carries
+`ansible_host = "notbroken.local"` and `ssh_user = "notbroken"`.
+
 ## Layout
 
 ```
