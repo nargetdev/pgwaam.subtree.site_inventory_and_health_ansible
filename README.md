@@ -5,8 +5,10 @@ An Ansible translation of the photogrammetric-WAAM shop inventory, plus the
 
 This implements RED/GREEN validation **(1)** from
 [`AGENTS_BACKLOG/ansible_inventory-feat.md`](AGENTS_BACKLOG/ansible_inventory-feat.md).
-Sensor-liveness — validation **(2)** — is intentionally left for a follow-up;
-the sensor/service metadata it needs is already preserved in the inventory.
+Runtime-liveness — validation **(2)** — is now provided by the DSLR daemon
+provisioning: deploy the `rpi_zenoh_ros2_daemon` runtime to the Pis and prove a
+live MQTT heartbeat per Pi. See
+[`docs/daemon-provisioning.md`](docs/daemon-provisioning.md).
 
 ## Source of truth
 
@@ -48,11 +50,18 @@ inventory/
 playbooks/
   reachability.yml           ICMP + TCP probe for every device -> GREEN/RED table
   ssh_ping.yml               ansible.builtin.ping (shells) + raw echo (appliances)
+  deploy_daemon.yml          install+enable the zenoh DSLR daemon on raspberry_pi
+  validate_heartbeat.yml     subscribe to MQTT, GREEN/RED heartbeat per Pi
+roles/
+  zenoh_daemon/              ship pi_runtime -> venv -> per-host config -> systemd
 scripts/
   generate_inventory.py      TOML -> inventory (the only place IPs are derived)
   check_reachability.sh      runs both playbooks, prints the report
+  validate_heartbeat.py      MQTT subscriber + GREEN/RED scorer (mosquitto_sub)
 docs/
   reachability-report.md     a captured, honest GREEN/RED run
+  daemon-provisioning.md     how the DSLR daemon is deployed + validated
+  heartbeat-validation-report.md  a captured, honest heartbeat GREEN/RED run
 ```
 
 ## Groups

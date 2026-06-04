@@ -1,0 +1,18 @@
+[Unit]
+Description=pgwaam Zenoh DSLR Pi runtime ({{ inventory_hostname }})
+Documentation=https://github.com/nargetdev/pgwaam.subtree.site_inventory_and_health_ansible
+After=network-online.target
+Wants=network-online.target
+# Keep retrying forever even if the camera or zenoh router is absent.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User={{ zd_service_user }}
+WorkingDirectory={{ zd_install_dir }}
+ExecStart={{ zd_venv_dir }}/bin/python -m zenoh_dslr_pi_runtime.cli --config {{ zd_config_path }}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

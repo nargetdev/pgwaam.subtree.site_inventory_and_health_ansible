@@ -1,0 +1,70 @@
+---
+# ===========================================================================
+# Deploy the rpi_zenoh_ros2_daemon pi_runtime onto the shop's Raspberry Pis.
+#
+#   target group : raspberry_pi  (id1-cm5, id2-rpi4, pi3m50, imx-96)
+#
+# The deployable unit is the READ-ONLY repo at:
+#     /Users/mswhiskers/pgwaam.subrepos/rpi_zenoh_ros2_daemon/pi_runtime
+# We never modify that repo. A tarball of pi_runtime/ is built ONCE on the
+# control node (no extra Ansible collections required — builtin tar + unarchive)
+# and shipped to each Pi, where it is pip-installed into an isolated venv.
+#
+# Install method — why "ship source + pip install into a venv":
+#   * the daemon package (zenoh-dslr-pi-runtime) is NOT on PyPI and lives only
+#     on this control node, so we ship the tree rather than `pip install` a name;
+#   * its deps (eclipse-zenoh, Pillow, zenoh-ros2-sdk, paho-mqtt) ARE on PyPI
+#     and resolve as aarch64 wheels on the Pis;
+#   * an isolated venv keeps the system Python clean and is fully reproducible.
+#
+# Graceful degradation: ignore_unreachable means a powered-down / SSH-refused
+# Pi is skipped and clearly reported in the recap — it never hard-fails the run
+# for the reachable Pis. The heartbeat publishes with or without a camera.
+# ===========================================================================
+- name: Deploy pgwaam Zenoh DSLR Pi runtime
+  hosts: raspberry_pi
+  gather_facts: true
+  ignore_unreachable: true
+  vars:
+    # Source path of the deployable unit on the control node (read-only).
+    zd_src: "/Users/mswhiskers/pgwaam.subrepos/rpi_zenoh_ros2_daemon/pi_runtime"
+
+  pre_tasks:
+    - name: Build the pi_runtime source tarball on the control node (once)
+      delegate_to: localhost
+      become: false
+      run_once: true
+      ansible.builtin.command:
+        argv:
+          - tar
+          - "czf"
+          - "{{ zd_src_tarball }}"
+          - "-C"
+          - "{{ zd_src }}"
+          - "--exclude=.venv"
+          - "--exclude=__pycache__"
+          - "--exclude=.pytest_cache"
+          - "--exclude=*.egg-info"
+          - "--exclude=.DS_Store"
+          - "."
+      changed_when: true
+
+  roles:
+    - role: zenoh_daemon
+
+  post_tasks:
+    - name: Summarize deploy outcome
+      run_once: true
+      delegate_to: localhost
+      become: false
+      ansible.builtin.debug:
+        msg: "{{ _summary.split('\n') }}"
+      vars:
+        _reachable: "{{ ansible_play_hosts | sort }}"
+        _all: "{{ ansible_play_hosts_all | sort }}"
+        _skipped: "{{ _all | difference(ansible_play_hosts) | sort }}"
+        _summary: |-
+          ===== deploy_daemon summary =====
+          targeted : {{ _all | join(', ') }}
+          deployed : {{ _reachable | join(', ') if _reachable else '(none)' }}
+          skipped  : {{ _skipped | join(', ') if _skipped else '(none)' }} (unreachable / SSH refused)
