@@ -19,7 +19,7 @@ The `raspberry_pi` group, after the inventory corrections:
 | id1-cm5 | `id1-cm5` (.97)         | mock     | `/dslr/id1-cm5/capture`     |
 | id2-rpi4| `id2-rpi4` (.98)        | mock     | `/dslr/id2-rpi4/capture`    |
 | pi3m50  | `pi3m50` (.51)          | gphoto2  | `/dslr/Canon_EOS_M50/capture` |
-| imx-96  | `notbroken@notbroken.local` | mock | `/dslr/imx-96/capture`      |
+| notbroken | `notbroken@notbroken.local` (.96) | mock | `/dslr/notbroken/capture` |
 
 `imx-99` was removed (does not exist). Only `pi3m50` has a DSLR; every other Pi
 runs the built-in **mock** backend so capture requests never error — **the
@@ -80,8 +80,8 @@ reachable Pis.
 
 A real run against the live shop broker (`172.31.1.252:1883`) returned
 **4/4 GREEN** — see [`heartbeat-validation-report.md`](heartbeat-validation-report.md).
-`imx-96` reports `host=notbroken` (its OS hostname) on topic
-`pgwaam/heartbeat/imx-96`, exactly as configured.
+`notbroken` (the `.96` IMX708 Pi) reports `host=notbroken` on topic
+`pgwaam/heartbeat/notbroken`, exactly as configured.
 
 ## Follow-ups (no daemon-repo change made here)
 

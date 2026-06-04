@@ -156,7 +156,7 @@ def build(data: dict) -> dict:
         sensors = [dict(s) for s in edge.get("sensors", [])]
         # `ansible_host` in the TOML overrides the derived <subnet>.<octet> IP.
         # Used when a device is reached by a name rather than its lease IP
-        # (e.g. imx-96 answers as notbroken.local, not its derived .96 address).
+        # (e.g. the .96 Pi 'notbroken' answers as notbroken.local, not its IP).
         host_override = edge.get("ansible_host")
         hv = {
             "ansible_host": host_override or derive_ip(subnet, edge["octet"]),

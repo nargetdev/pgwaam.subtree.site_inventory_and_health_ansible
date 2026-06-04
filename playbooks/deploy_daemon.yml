@@ -2,7 +2,7 @@
 # ===========================================================================
 # Deploy the rpi_zenoh_ros2_daemon pi_runtime onto the shop's Raspberry Pis.
 #
-#   target group : raspberry_pi  (id1-cm5, id2-rpi4, pi3m50, imx-96)
+#   target group : raspberry_pi  (id1-cm5, id2-rpi4, pi3m50, notbroken)
 #
 # The deployable unit is the READ-ONLY repo at:
 #     /Users/mswhiskers/pgwaam.subrepos/rpi_zenoh_ros2_daemon/pi_runtime

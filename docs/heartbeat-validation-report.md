@@ -4,7 +4,7 @@
 > subscribe against the live shop broker. Re-run to refresh:
 > `ansible-playbook playbooks/validate_heartbeat.yml`
 
-- captured: 2026-06-04 15:04:19 PDT
+- captured: 2026-06-04 16:47:52 PDT
 - broker: `172.31.1.252:1883`
 - topic filter: `pgwaam/heartbeat/#`
 - window: 20s (requested 20s), transport: `mosquitto_sub`
@@ -14,9 +14,9 @@ window AND (when ≥2 arrived) the `seq` field strictly advanced.
 
 | status | pi | topic | msgs | seq | host | note |
 | --- | --- | --- | --- | --- | --- | --- |
-| 🟢 GREEN | `id1-cm5` | `pgwaam/heartbeat/id1-cm5` | 4 | `22..25` | `id1-cm5` | ok |
-| 🟢 GREEN | `id2-rpi4` | `pgwaam/heartbeat/id2-rpi4` | 4 | `22..25` | `id2-rpi4` | ok |
-| 🟢 GREEN | `imx-96` | `pgwaam/heartbeat/imx-96` | 4 | `22..25` | `notbroken` | ok |
-| 🟢 GREEN | `pi3m50` | `pgwaam/heartbeat/pi3m50` | 4 | `21..24` | `pi3m50` | ok |
+| 🟢 GREEN | `id1-cm5` | `pgwaam/heartbeat/id1-cm5` | 4 | `1265..1268` | `id1-cm5` | ok |
+| 🟢 GREEN | `id2-rpi4` | `pgwaam/heartbeat/id2-rpi4` | 4 | `1264..1267` | `id2-rpi4` | ok |
+| 🟢 GREEN | `notbroken` | `pgwaam/heartbeat/notbroken` | 4 | `12..15` | `notbroken` | ok |
+| 🟢 GREEN | `pi3m50` | `pgwaam/heartbeat/pi3m50` | 4 | `1263..1266` | `pi3m50` | ok |
 
 **GREEN: 4/4 provisioned Pis.**
