@@ -134,10 +134,13 @@ cameras that were powered down).
 
 ## Setup
 
+Use `uv` for all Python (see [`CLAUDE.md`](CLAUDE.md)); the system `ansible`
+on the control node is broken, so always go through a `uv`-managed env.
+
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/ansible --version            # ansible-core >= 2.16
+uv venv .venv
+uv pip install -r requirements.txt
+uv run ansible --version               # ansible-core >= 2.16
 ```
 
 ## Credentials

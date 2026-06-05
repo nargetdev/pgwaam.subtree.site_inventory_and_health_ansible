@@ -59,8 +59,9 @@ the LAN-attached Pis or the control node.
 
 ```bash
 nc -z 172.31.1.252 7447 && echo "router reachable"
-# decode a live ROS2 Image off this router (needs zenoh + rosbags):
-python scripts/validate_ros2_image.py --expect '_probe=/spike/colorbars' \
+# decode a live ROS2 Image off this router (needs zenoh + rosbags — pulled in via uv):
+uv run --with zenoh --with rosbags python scripts/validate_ros2_image.py \
+    --expect '_probe=/spike/colorbars' \
     --router-ip 172.31.1.252 --router-port 7447 --duration 8 --require frames
 ```
 

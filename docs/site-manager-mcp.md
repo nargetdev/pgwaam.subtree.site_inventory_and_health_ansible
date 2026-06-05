@@ -16,7 +16,7 @@ the safety model.
 | Server interpreter | CPython 3.11.6 (venv `.venv-mcp`) |
 | Ansible | ansible-core **2.19.10** (the repo pins `ansible-core>=2.16`) |
 | Control node | the shop `macbook` (172.31.1.102), **on the photogrammetricwaam LAN at capture time** |
-| Transport | stdio (`python -m mcp_site_manager`) |
+| Transport | stdio (`uv run --project mcp_site_manager python -m mcp_site_manager`) |
 
 Because the control node was on the LAN, the `--check --diff` dry-runs reached
 the **live** `id1-cm5` Pi and produced real plans **without changing anything**
@@ -26,12 +26,13 @@ instead — the tool behaves identically either way.
 ### Reproduce
 
 ```bash
-# from the repo root, with a venv that has `mcp` and `ansible-core>=2.16`
+# from the repo root — uv provisions the env (mcp_site_manager/uv.lock); never bare python.
+# Point Ansible at an env that ships ansible-core>=2.16 (the system CLI is broken):
 export PGWAAM_SITE_REPO="$(pwd)"
 export PGWAAM_ANSIBLE_PLAYBOOK_BIN="$(pwd)/.venv-mcp/bin/ansible-playbook"
 export PGWAAM_ANSIBLE_INVENTORY_BIN="$(pwd)/.venv-mcp/bin/ansible-inventory"
 printf 'dummy\n' > /tmp/xiao_eye.bin   # so the firmware dry-run has an image to stat
-.venv-mcp/bin/python -m mcp_site_manager.smoke_client
+uv run --project mcp_site_manager python -m mcp_site_manager.smoke_client
 ```
 
 ---
