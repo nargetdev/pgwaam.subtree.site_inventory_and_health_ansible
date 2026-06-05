@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mcp-site-manager"
+version = "0.1.0"
+description = "Site-manager control-plane MCP server fronting the pgwaam Ansible repo"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "pgwaam" }]
+keywords = ["mcp", "ansible", "pgwaam", "site-manager", "control-plane"]
+dependencies = [
+    # Official MCP Python SDK — FastMCP lives at mcp.server.fastmcp.
+    "mcp>=1.2.0",
+]
+
+[project.optional-dependencies]
+# Pulled in only for the standalone stdio smoke-test client used in validation.
+dev = ["mcp[cli]>=1.2.0"]
+
+[project.scripts]
+mcp-site-manager = "mcp_site_manager.__main__:main"
+
+# The python package (the directory holding this pyproject) IS `mcp_site_manager`.
+# Map the flat directory of *.py modules into a `mcp_site_manager/` wheel package
+# so `python -m mcp_site_manager` works both from a checkout and once installed.
+[tool.hatch.build.targets.wheel]
+include = ["*.py"]
+
+[tool.hatch.build.targets.wheel.sources]
+"" = "mcp_site_manager"

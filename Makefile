@@ -1,5 +1,5 @@
 # pgwaam ansible inventory + health checks
-.PHONY: help inventory check reachability ssh-ping graph deploy-daemon validate-heartbeat validate-ros2-image imx708-pub clean
+.PHONY: help inventory check reachability ssh-ping graph deploy-daemon restart-daemon validate-heartbeat validate-ros2-image imx708-pub flash-firmware mcp-site-manager clean
 
 help:
 	@echo "targets:"
@@ -12,6 +12,9 @@ help:
 	@echo "  make validate-heartbeat subscribe to MQTT, GREEN/RED heartbeat per provisioned Pi"
 	@echo "  make validate-ros2-image plain-zenoh subscribe, GREEN/RED rgb8 Image per camera Pi"
 	@echo "  make imx708-pub         publish LIVE downsampled rgb8 IMX708 frames (id1-cm5)"
+	@echo "  make restart-daemon     restart the zenoh daemon systemd unit (use ARGS='--limit <pi>')"
+	@echo "  make flash-firmware     GREENFIELD esp32 firmware flash (guarded; use ARGS=...)"
+	@echo "  make mcp-site-manager   run the site-manager control-plane MCP server (stdio)"
 
 # Regenerate the committed inventory from the TOML source of truth.
 # Honors PGWAAM_STATE_DIR; pass TOML=/path/to/edge-devices.toml to override.
@@ -31,6 +34,11 @@ ssh-ping:
 deploy-daemon:
 	ansible-playbook playbooks/deploy_daemon.yml $(ARGS)
 
+# Restart the already-installed daemon systemd unit (no re-install). Scope with
+# ARGS='--limit <pi>'; add --check for a dry-run. Fronted by the MCP restart_daemon tool.
+restart-daemon:
+	ansible-playbook playbooks/restart_daemon.yml $(ARGS)
+
 validate-heartbeat:
 	ansible-playbook playbooks/validate_heartbeat.yml $(ARGS)
 
@@ -43,6 +51,16 @@ validate-ros2-image:
 # See docs/imx708-live-frames.md. Validate with `make validate-ros2-image`.
 imx708-pub:
 	ansible-playbook playbooks/run_imx708_pub.yml $(ARGS)
+
+# GREENFIELD esp32 firmware flash. Guarded: single device, --check by default.
+# e.g. make flash-firmware ARGS="--limit xiao-139 --check -e '{...}'"
+# Prefer driving this through the MCP flash_firmware tool (extra confirm gate).
+flash-firmware:
+	ansible-playbook playbooks/flash_firmware.yml $(ARGS)
+
+# Run the site-manager control-plane MCP server (stdio). See mcp_site_manager/README.md.
+mcp-site-manager:
+	python3 -m mcp_site_manager
 
 graph:
 	ansible-inventory --graph --vars

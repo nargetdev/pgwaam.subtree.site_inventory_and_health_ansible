@@ -1,0 +1,178 @@
+---
+# ===========================================================================
+# GREENFIELD ESP32 camera firmware flash.  *** Guarded. ***
+#
+# This is the invocation path the site-manager MCP `flash_firmware` tool drives.
+# No firmware tooling existed before this play; it implements TWO mechanisms and
+# picks one per device (the MCP layer passes flash_method, derived from the
+# device's inventory groups):
+#
+#   * ota_http     -> the wifi XIAO eyes (group xiao_eyes). POST the firmware
+#                     image to the board's OTA endpoint over HTTP. No shell on
+#                     the device, so we run from the control node (connection:
+#                     local) and talk to ansible_host directly.
+#   * esptool_usb  -> the wired ESP32-S3 boards (group esp32_eth). esptool over
+#                     USB, executed on a "flash host" Pi that has the board
+#                     cabled (esptool_flash_host / esptool_serial_port). The
+#                     board itself has no shell either, so we delegate to that Pi.
+#
+# SAFETY (defence in depth — the MCP tool enforces the same, this is the backstop):
+#   * exactly one target device, and it MUST be in esp32_camera (enforced by the
+#     caller's --limit + the assert below);
+#   * a real flash (NOT --check) requires confirm_token == "FLASH <device>";
+#   * --check mode plans only: every flashing task is skipped, nothing is written.
+#
+# Dry-run (what the MCP apply=false path runs):
+#   ansible-playbook playbooks/flash_firmware.yml --limit xiao-139 --check --diff \
+#     -e '{"target_device":"xiao-139","image_ref":"/tmp/fw.bin","flash_method":"ota_http","confirm_token":""}'
+#
+# Real flash (single device, explicit confirm — NOT run in CI / by default):
+#   ansible-playbook playbooks/flash_firmware.yml --limit xiao-139 \
+#     -e '{"target_device":"xiao-139","image_ref":"/tmp/fw.bin","flash_method":"ota_http","confirm_token":"FLASH xiao-139"}'
+# ===========================================================================
+- name: Flash ESP32 camera firmware (greenfield, guarded)
+  hosts: esp32_camera
+  gather_facts: false
+  connection: local
+  vars:
+    # Provided by the MCP tool (or on the CLI). No safe defaults for the target:
+    # the play refuses to run without an explicit, single, in-scope device.
+    target_device: ""
+    image_ref: ""
+    flash_method: ""          # ota_http | esptool_usb
+    confirm_token: ""
+
+    # --- ota_http knobs ---
+    ota_endpoint_path: "/update"   # common ESP OTA (ArduinoOTA / esphttpupdate)
+    ota_port: 80
+    ota_field_name: "firmware"     # multipart field many ESP OTA handlers expect
+    ota_timeout_s: 120
+
+    # --- esptool_usb knobs (greenfield: flash host + cabling are site facts) ---
+    esptool_flash_host: ""         # a Pi with the board on USB; required for real flash
+    esptool_serial_port: "/dev/ttyUSB0"
+    esptool_baud: 460800
+    esptool_chip: "esp32s3"
+    esptool_flash_offset: "0x0"
+
+    # Derived once below.
+    _is_real_flash: "{{ not ansible_check_mode }}"
+    _expected_confirm: "FLASH {{ target_device }}"
+
+  tasks:
+    # ---- guards -----------------------------------------------------------
+    - name: Refuse a missing / fleet target
+      ansible.builtin.assert:
+        that:
+          - target_device | length > 0
+          - inventory_hostname == target_device
+        fail_msg: >-
+          flash_firmware must target exactly one device via --limit and a
+          matching target_device (got target_device='{{ target_device }}',
+          this host='{{ inventory_hostname }}').
+        success_msg: "single in-scope device: {{ inventory_hostname }}"
+
+    - name: Refuse an unknown flash method
+      ansible.builtin.assert:
+        that: flash_method in ['ota_http', 'esptool_usb']
+        fail_msg: "flash_method must be ota_http or esptool_usb (got '{{ flash_method }}')."
+
+    - name: Require an image reference
+      ansible.builtin.assert:
+        that: image_ref | length > 0
+        fail_msg: "image_ref (firmware artifact path/URL) is required."
+
+    - name: Require the confirm token for a REAL flash
+      when: _is_real_flash | bool
+      ansible.builtin.assert:
+        that: confirm_token == _expected_confirm
+        fail_msg: >-
+          real flash refused: confirm_token must equal '{{ _expected_confirm }}'
+          (got '{{ confirm_token }}'). Re-run with --check for a dry-run plan.
+        success_msg: "confirm token accepted for {{ target_device }}"
+
+    # ---- plan (always shown) ---------------------------------------------
+    - name: Show the flash plan
+      ansible.builtin.debug:
+        msg:
+          - "device       : {{ target_device }} ({{ ansible_host }})"
+          - "method       : {{ flash_method }}"
+          - "image_ref    : {{ image_ref }}"
+          - "mode         : {{ 'CHECK (dry-run, no write)' if ansible_check_mode else 'APPLY (real flash)' }}"
+          - "ota_target   : {{ ('http://' ~ ansible_host ~ ':' ~ ota_port ~ ota_endpoint_path) if flash_method == 'ota_http' else 'n/a' }}"
+          - "esptool_host : {{ (esptool_flash_host | default('UNSET — required for a real esptool flash')) if flash_method == 'esptool_usb' else 'n/a' }}"
+
+    # ---- OTA HTTP path ----------------------------------------------------
+    - name: "[ota_http] Verify the firmware image exists on the control node"
+      when:
+        - flash_method == 'ota_http'
+        - image_ref is not match('^https?://')
+      ansible.builtin.stat:
+        path: "{{ image_ref }}"
+      register: _fw_stat
+
+    - name: "[ota_http] Fail early if a local firmware path is missing"
+      when:
+        - flash_method == 'ota_http'
+        - image_ref is not match('^https?://')
+      ansible.builtin.assert:
+        that: _fw_stat.stat.exists | default(false)
+        fail_msg: "firmware image not found at {{ image_ref }}"
+
+    - name: "[ota_http] POST firmware to the board's OTA endpoint"
+      when:
+        - flash_method == 'ota_http'
+        - not ansible_check_mode      # never write in dry-run
+      ansible.builtin.uri:
+        url: "http://{{ ansible_host }}:{{ ota_port }}{{ ota_endpoint_path }}"
+        method: POST
+        timeout: "{{ ota_timeout_s }}"
+        body_format: form-multipart
+        body:
+          "{{ ota_field_name }}":
+            filename: "{{ image_ref }}"
+        status_code: [200, 201, 202]
+      register: _ota_result
+
+    # ---- esptool USB path -------------------------------------------------
+    - name: "[esptool_usb] Require a flash host for a real flash"
+      when:
+        - flash_method == 'esptool_usb'
+        - not ansible_check_mode
+      ansible.builtin.assert:
+        that: esptool_flash_host | length > 0
+        fail_msg: >-
+          esptool_flash_host is unset — set it to a Pi that has {{ target_device }}
+          cabled over USB (greenfield: not yet a site fact).
+
+    - name: "[esptool_usb] Flash over USB from the flash host"
+      when:
+        - flash_method == 'esptool_usb'
+        - not ansible_check_mode
+      # `default('localhost', true)` keeps delegate_to non-empty when this task is
+      # skipped (ota_http / check mode): ansible templates delegate_to BEFORE the
+      # `when`, so an empty host here would error even on a skipped task.
+      delegate_to: "{{ esptool_flash_host | default('localhost', true) }}"
+      ansible.builtin.command:
+        argv:
+          - esptool.py
+          - "--chip"
+          - "{{ esptool_chip }}"
+          - "--port"
+          - "{{ esptool_serial_port }}"
+          - "--baud"
+          - "{{ esptool_baud | string }}"
+          - write_flash
+          - "{{ esptool_flash_offset }}"
+          - "{{ image_ref }}"
+      register: _esptool_result
+      changed_when: true
+
+    # ---- outcome ----------------------------------------------------------
+    - name: Report flash outcome
+      ansible.builtin.debug:
+        msg: >-
+          {{ target_device }}: {{ flash_method }}
+          {{ 'PLANNED (dry-run)' if ansible_check_mode
+             else ('OTA ' ~ (_ota_result.status | default('?')) if flash_method == 'ota_http'
+                   else 'esptool rc=' ~ (_esptool_result.rc | default('?'))) }}

@@ -1,0 +1,57 @@
+---
+# ===========================================================================
+# Restart the pgwaam zenoh DSLR daemon systemd unit on the shop's Raspberry Pis.
+#
+#   target group : raspberry_pi  (id1-cm5, id2-rpi4, pi3m50, notbroken)
+#
+# Unlike deploy_daemon.yml this does NOT re-ship or re-install anything — it
+# just bounces the already-installed systemd service. Pair it with --limit to
+# restart a single Pi:
+#
+#   ansible-playbook playbooks/restart_daemon.yml --limit id1-cm5
+#   ansible-playbook playbooks/restart_daemon.yml --limit id1-cm5 --check   # dry-run
+#
+# The MCP `restart_daemon` tool drives exactly this play (apply=false adds
+# --check --diff). ignore_unreachable keeps a powered-down Pi from hard-failing
+# the run for the reachable ones; the recap shows who was skipped.
+# ===========================================================================
+- name: Restart the pgwaam zenoh daemon
+  hosts: raspberry_pi
+  gather_facts: false
+  ignore_unreachable: true
+  vars:
+    zd_service_name: pgwaam-zenoh-daemon
+  tasks:
+    - name: Restart the daemon systemd unit
+      become: true
+      ansible.builtin.systemd_service:
+        name: "{{ zd_service_name }}"
+        state: restarted
+        daemon_reload: true
+      register: _restart
+
+    - name: Report restart outcome
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}: {{ zd_service_name }}
+          {{ 'restarted' if _restart is changed else 'unchanged' }}
+          (check_mode={{ ansible_check_mode }})
+
+- name: Restart summary
+  hosts: raspberry_pi
+  gather_facts: false
+  tasks:
+    - name: Summarize who was restarted
+      run_once: true
+      delegate_to: localhost
+      ansible.builtin.debug:
+        msg: "{{ _summary.split('\n') }}"
+      vars:
+        _all: "{{ ansible_play_hosts_all | sort }}"
+        _reachable: "{{ ansible_play_hosts | sort }}"
+        _skipped: "{{ _all | difference(ansible_play_hosts) | sort }}"
+        _summary: |-
+          ===== restart_daemon summary =====
+          targeted  : {{ _all | join(', ') }}
+          restarted : {{ _reachable | join(', ') if _reachable else '(none)' }}
+          skipped   : {{ _skipped | join(', ') if _skipped else '(none)' }} (unreachable / SSH refused)
