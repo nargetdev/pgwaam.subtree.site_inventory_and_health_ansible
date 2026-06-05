@@ -4,9 +4,9 @@
 > subscribe + rosbags CDR decode against the live shop router. Refresh:
 > `ansible-playbook playbooks/validate_ros2_image.yml`
 
-- captured: 2026-06-04 18:12:17 PDT
+- captured: 2026-06-04 20:46:56 PDT
 - router: `172.31.1.252:7447` (domain 0)
-- window: 10s (requested 10s), expected encoding `rgb8`
+- window: 15s (requested 15s), expected encoding `rgb8`
 - gate level: `--require frames`
 
 A Pi is GREEN when a fresh `rgb8` `sensor_msgs/msg/Image` decoded during the
