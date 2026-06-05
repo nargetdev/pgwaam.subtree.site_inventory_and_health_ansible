@@ -1,0 +1,21 @@
+---
+# Per-group overrides for the camera-capable Raspberry Pis (id1-cm5, id2-rpi4,
+# notbroken, pi3m50). These feed the `ros2_publish` block rendered by
+# roles/zenoh_daemon into each Pi's runtime config.
+#
+# This file is HAND-MAINTAINED (unlike inventory/hosts.yml, which is generated).
+# The values below are the SHARED CONTRACT defaults — they intentionally restate
+# roles/zenoh_daemon/defaults/main.yml so the site-level knobs the daemon side
+# cares about (router target, domain, downsample bounds) live in one obvious
+# place and can be retuned without editing the role. Override per host in
+# inventory/host_vars/<name>.yml if a single Pi needs different bounds.
+
+# Canonical rmw_zenoh router for the shop — soma on the LAN (proven live).
+# See docs/router-topology.md for the reconciliation + evidence.
+zd_ros2_router_ip: "172.31.1.252"
+zd_ros2_router_port: 7447
+
+# ROS 2 domain and downsample bounds for the native rgb8 Image publish path.
+zd_ros2_domain_id: 0
+zd_ros2_max_width: 640
+zd_ros2_max_height: 480

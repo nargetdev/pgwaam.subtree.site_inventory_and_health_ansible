@@ -97,6 +97,10 @@ A real run against the live shop broker (`172.31.1.252:1883`) returned
   depends on router reachability — recommended upstream change.
 - **gphoto2 USB port is auto-detected.** The template omits an explicit
   `capture_backend.port`; if a Pi has multiple cameras, set it per host.
-- The zenoh router (`soma:7447`) was unreachable during this work, so the
-  Zenoh-side heartbeat/liveliness could not be observed on the graph; the MQTT
-  mirror (the validation path) is unaffected.
+- The zenoh router (`soma:7447`) was unreachable during the *heartbeat* work, so
+  the Zenoh-side heartbeat/liveliness could not be observed on the graph; the MQTT
+  mirror (the validation path) is unaffected. **Update:** the router target has
+  since been reconciled onto the proven-live LAN endpoint `172.31.1.252:7447`
+  (see [`router-topology.md`](router-topology.md)) and the native ROS 2 Image
+  publish path is now wired into this role + validated — see
+  [`ros2-image-path.md`](ros2-image-path.md).

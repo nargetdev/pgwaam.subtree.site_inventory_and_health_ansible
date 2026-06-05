@@ -24,8 +24,29 @@ zd_service_name: pgwaam-zenoh-daemon
 zd_service_user: root                                # root: USB (gphoto2) + systemd
 
 # --- zenoh router (soma) — passed to the ROS 2 capture service -------------
+# CANONICAL rmw_zenoh router for the shop: soma on the LAN. Reconciled from two
+# disagreeing prior configs (Tailscale 100.97.33.27:17447 vs LAN
+# 172.31.1.252:7447) onto the proven-live LAN target — see docs/router-topology.md.
 zd_router_ip: "172.31.1.252"
 zd_router_port: 7447
+
+# --- native ROS 2 Image publish (rmw_zenoh) --------------------------------
+# Renders a `ros2_publish` block into each camera-capable Pi's config. This is a
+# SHARED CONTRACT with the daemon's pi_runtime ros2_publish block — keys/types
+# must match EXACTLY. The daemon publishes a downsampled rgb8 sensor_msgs/Image
+# on /dslr/<camera_id>/image_raw via rmw_zenoh; soma's router + foxglove_bridge
+# display it directly. Validate with playbooks/validate_ros2_image.yml.
+zd_ros2_publish_enabled: true
+# router_ip/router_port reuse the reconciled router target above (single source
+# of truth) but stay independently overridable per the contract.
+zd_ros2_router_ip: "{{ zd_router_ip }}"
+zd_ros2_router_port: "{{ zd_router_port }}"
+zd_ros2_domain_id: 0
+zd_ros2_encoding: "rgb8"
+zd_ros2_max_width: 640
+zd_ros2_max_height: 480
+zd_ros2_qos_reliability: "reliable"
+zd_ros2_qos_history_depth: 5
 
 # --- heartbeat -------------------------------------------------------------
 zd_heartbeat_interval_s: 5.0

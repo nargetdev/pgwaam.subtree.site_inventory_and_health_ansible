@@ -1,5 +1,5 @@
 # pgwaam ansible inventory + health checks
-.PHONY: help inventory check reachability ssh-ping graph deploy-daemon validate-heartbeat clean
+.PHONY: help inventory check reachability ssh-ping graph deploy-daemon validate-heartbeat validate-ros2-image clean
 
 help:
 	@echo "targets:"
@@ -10,6 +10,7 @@ help:
 	@echo "  make graph              show the group/host tree"
 	@echo "  make deploy-daemon      install+enable the zenoh DSLR daemon on the raspberry_pi group"
 	@echo "  make validate-heartbeat subscribe to MQTT, GREEN/RED heartbeat per provisioned Pi"
+	@echo "  make validate-ros2-image plain-zenoh subscribe, GREEN/RED rgb8 Image per camera Pi"
 
 # Regenerate the committed inventory from the TOML source of truth.
 # Honors PGWAAM_STATE_DIR; pass TOML=/path/to/edge-devices.toml to override.
@@ -31,6 +32,11 @@ deploy-daemon:
 
 validate-heartbeat:
 	ansible-playbook playbooks/validate_heartbeat.yml $(ARGS)
+
+# Validate the native rmw_zenoh ROS 2 Image path per camera-capable Pi (plain
+# zenoh subscribe + rosbags CDR decode). See docs/ros2-image-path.md.
+validate-ros2-image:
+	ansible-playbook playbooks/validate_ros2_image.yml $(ARGS)
 
 graph:
 	ansible-inventory --graph --vars

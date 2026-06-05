@@ -30,6 +30,17 @@
       {{ (_dslr_sensor.expected_model | regex_replace('[^A-Za-z0-9]+', '_') | trim('_'))
          if _dslr_sensor else inventory_hostname }}
 
+# --- decide whether this host gets the native ROS 2 Image publish block -----
+- name: Determine whether this host is camera-capable
+  ansible.builtin.set_fact:
+    # Camera-capable = the host carries a real imaging sensor (a DSLR or an
+    # IMX708 stream). Only these Pis get a `ros2_publish` block; a Pi with no
+    # camera sensor still runs the daemon + heartbeat but publishes no Image.
+    zd_camera_capable: >-
+      {{ (sensors | default([])
+          | selectattr('kind', 'in', ['dslr_gphoto2', 'imx708_stream'])
+          | list | length) > 0 }}
+
 - name: Ensure install directories exist
   become: true
   ansible.builtin.file:

@@ -8,7 +8,12 @@ This implements RED/GREEN validation **(1)** from
 Runtime-liveness — validation **(2)** — is now provided by the DSLR daemon
 provisioning: deploy the `rpi_zenoh_ros2_daemon` runtime to the Pis and prove a
 live MQTT heartbeat per Pi. See
-[`docs/daemon-provisioning.md`](docs/daemon-provisioning.md).
+[`docs/daemon-provisioning.md`](docs/daemon-provisioning.md). The **native
+rmw_zenoh ROS 2 Image path** (downsampled `rgb8` `sensor_msgs/Image` on
+`/dslr/<camera_id>/image_raw`) is wired into the same role and validated with a
+plain-zenoh + `rosbags` CDR check — see
+[`docs/ros2-image-path.md`](docs/ros2-image-path.md) and the canonical router
+decision in [`docs/router-topology.md`](docs/router-topology.md).
 
 ## Source of truth
 
@@ -47,21 +52,27 @@ ansible.cfg                  inventory path, fast-fail SSH timeouts
 inventory/
   hosts.yml                  GENERATED — hosts, derived IPs, groups, sensor/service vars
   group_vars/all.yml         probe timeouts + SSH defaults (hand-maintained policy)
+  group_vars/raspberry_pi.yml  ros2_publish overrides (router/domain/downsample bounds)
 playbooks/
   reachability.yml           ICMP + TCP probe for every device -> GREEN/RED table
   ssh_ping.yml               ansible.builtin.ping (shells) + raw echo (appliances)
   deploy_daemon.yml          install+enable the zenoh DSLR daemon on raspberry_pi
   validate_heartbeat.yml     subscribe to MQTT, GREEN/RED heartbeat per Pi
+  validate_ros2_image.yml    plain-zenoh subscribe, GREEN/RED rgb8 Image per camera Pi
 roles/
   zenoh_daemon/              ship pi_runtime -> venv -> per-host config -> systemd
 scripts/
   generate_inventory.py      TOML -> inventory (the only place IPs are derived)
   check_reachability.sh      runs both playbooks, prints the report
   validate_heartbeat.py      MQTT subscriber + GREEN/RED scorer (mosquitto_sub)
+  validate_ros2_image.py     plain-zenoh + rosbags CDR Image scorer (no ROS 2 needed)
 docs/
   reachability-report.md     a captured, honest GREEN/RED run
   daemon-provisioning.md     how the DSLR daemon is deployed + validated
   heartbeat-validation-report.md  a captured, honest heartbeat GREEN/RED run
+  ros2-image-path.md         native rmw_zenoh Image publish path + validator
+  router-topology.md         canonical rmw_zenoh router decision + evidence
+  ros2-image-validation-report.md  a captured, honest ROS2 image GREEN/RED run
 ```
 
 ## Groups
