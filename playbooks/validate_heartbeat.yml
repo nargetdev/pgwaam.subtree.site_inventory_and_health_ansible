@@ -1,0 +1,64 @@
+---
+# ===========================================================================
+# Validate the DSLR daemon heartbeats over MQTT, from the control node.
+#
+# Builds the expected pi -> topic map straight from the inventory (so the
+# validator and the inventory can never drift), then runs
+# scripts/validate_heartbeat.py which subscribes to the shop broker and prints
+# a GREEN/RED line per provisioned Pi and writes docs/heartbeat-validation-report.md.
+#
+#   ansible-playbook playbooks/validate_heartbeat.yml
+#   ansible-playbook playbooks/validate_heartbeat.yml -e duration=30 -e gate=true
+# ===========================================================================
+- name: Validate DSLR heartbeats over MQTT
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    broker_host: "172.31.1.252"
+    broker_port: 1883
+    duration: 20
+    gate: false
+    report_path: "{{ playbook_dir }}/../docs/heartbeat-validation-report.md"
+    # Provisioned Pis = the raspberry_pi group; topic = each host's heartbeat_key.
+    pis: "{{ groups['raspberry_pi'] | default([]) | sort }}"
+  tasks:
+    - name: Build expected pi -> topic map from inventory
+      ansible.builtin.set_fact:
+        zd_expect: >-
+          {{ dict(pis | zip(pis | map('extract', hostvars, 'heartbeat_key') | list)) }}
+
+    - name: Show what we will validate
+      ansible.builtin.debug:
+        msg: "expecting heartbeats: {{ zd_expect }}"
+
+    - name: Subscribe to the broker and score each Pi
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ playbook_dir }}/../scripts/validate_heartbeat.py"
+          - "--broker"
+          - "{{ broker_host }}"
+          - "--port"
+          - "{{ broker_port | string }}"
+          - "--duration"
+          - "{{ duration | string }}"
+          - "--expect-json"
+          - "{{ zd_expect | to_json }}"
+          - "--report"
+          - "{{ report_path }}"
+          - "--gate"   # always set: rc=1 if any Pi RED; the play decides if that fails
+      register: _validate
+      changed_when: false
+      failed_when: _validate.rc not in [0, 1]
+
+    - name: Validation output
+      ansible.builtin.debug:
+        msg: "{{ _validate.stdout_lines }}"
+
+    - name: Gate on RED Pis (opt-in, -e gate=true)
+      ansible.builtin.assert:
+        that: _validate.rc == 0
+        fail_msg: "One or more provisioned Pis are RED (no fresh heartbeat)."
+        success_msg: "All provisioned Pis are GREEN."
+      when: gate | bool

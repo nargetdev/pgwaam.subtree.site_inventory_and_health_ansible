@@ -1,0 +1,97 @@
+---
+# Install the rpi_zenoh_ros2_daemon pi_runtime into an isolated venv, template a
+# per-host config from the inventory, and run it under systemd (restart on
+# failure). The heartbeat publishes to MQTT even when no camera is attached.
+
+- name: Require Python 3.10+ on the target
+  ansible.builtin.assert:
+    that:
+      - ansible_python_version is version('3.10', '>=')
+    fail_msg: >-
+      pi_runtime needs Python 3.10+, found {{ ansible_python_version }} on
+      {{ inventory_hostname }}.
+    success_msg: "Python {{ ansible_python_version }} OK"
+
+# --- derive the per-host capture identity from inventory sensors -----------
+- name: Find a DSLR (gphoto2) sensor on this host, if any
+  ansible.builtin.set_fact:
+    _dslr_sensor: >-
+      {{ (sensors | default([])
+          | selectattr('kind', 'equalto', 'dslr_gphoto2')
+          | list | first) | default(None) }}
+
+- name: Derive camera id/model and capture backend
+  ansible.builtin.set_fact:
+    # A Pi with a DSLR captures for real; everything else uses the built-in
+    # mock backend so capture requests never error and the heartbeat still runs.
+    zd_backend_type: "{{ 'gphoto2' if _dslr_sensor else 'mock' }}"
+    zd_camera_model: "{{ _dslr_sensor.expected_model if _dslr_sensor else 'none' }}"
+    zd_camera_id: >-
+      {{ (_dslr_sensor.expected_model | regex_replace('[^A-Za-z0-9]+', '_') | trim('_'))
+         if _dslr_sensor else inventory_hostname }}
+
+# --- decide whether this host gets the native ROS 2 Image publish block -----
+- name: Determine whether this host is camera-capable
+  ansible.builtin.set_fact:
+    # Camera-capable = the host carries a real imaging sensor (a DSLR or an
+    # IMX708 stream). Only these Pis get a `ros2_publish` block; a Pi with no
+    # camera sensor still runs the daemon + heartbeat but publishes no Image.
+    zd_camera_capable: >-
+      {{ (sensors | default([])
+          | selectattr('kind', 'in', ['dslr_gphoto2', 'imx708_stream'])
+          | list | length) > 0 }}
+
+- name: Ensure install directories exist
+  become: true
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ zd_service_user }}"
+    mode: "0755"
+  loop:
+    - "{{ zd_base_dir }}"
+    - "{{ zd_install_dir }}"
+    - "{{ zd_config_dir }}"
+    - "{{ zd_captures_dir }}"
+
+- name: Ship pi_runtime source to the Pi
+  become: true
+  ansible.builtin.unarchive:
+    src: "{{ zd_src_tarball }}"        # built on the control node, copied here
+    dest: "{{ zd_install_dir }}"
+    owner: "{{ zd_service_user }}"
+  notify: restart zenoh daemon
+
+- name: Create venv and install pi_runtime (+ deps) from the shipped source
+  become: true
+  ansible.builtin.pip:
+    name: "{{ zd_install_dir }}"
+    virtualenv: "{{ zd_venv_dir }}"
+    virtualenv_command: "python3 -m venv"
+    extra_args: "--upgrade"
+  notify: restart zenoh daemon
+
+- name: Template the per-host runtime config
+  become: true
+  ansible.builtin.template:
+    src: config.json.j2
+    dest: "{{ zd_config_path }}"
+    owner: "{{ zd_service_user }}"
+    mode: "0644"
+  notify: restart zenoh daemon
+
+- name: Install the systemd unit
+  become: true
+  ansible.builtin.template:
+    src: pgwaam-zenoh-daemon.service.j2
+    dest: "/etc/systemd/system/{{ zd_service_name }}.service"
+    mode: "0644"
+  notify: restart zenoh daemon
+
+- name: Enable and start the daemon
+  become: true
+  ansible.builtin.systemd_service:
+    name: "{{ zd_service_name }}"
+    enabled: true
+    state: started
+    daemon_reload: true

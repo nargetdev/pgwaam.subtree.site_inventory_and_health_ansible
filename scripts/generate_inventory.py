@@ -154,8 +154,12 @@ def build(data: dict) -> dict:
         kind = edge["kind"]
         ssh_user = edge.get("ssh_user")
         sensors = [dict(s) for s in edge.get("sensors", [])]
+        # `ansible_host` in the TOML overrides the derived <subnet>.<octet> IP.
+        # Used when a device is reached by a name rather than its lease IP
+        # (e.g. the .96 Pi 'notbroken' answers as notbroken.local, not its IP).
+        host_override = edge.get("ansible_host")
         hv = {
-            "ansible_host": derive_ip(subnet, edge["octet"]),
+            "ansible_host": host_override or derive_ip(subnet, edge["octet"]),
             "octet": edge["octet"],
             "device_kind": kind,
             "device_class": "edge",

@@ -5,8 +5,15 @@ An Ansible translation of the photogrammetric-WAAM shop inventory, plus the
 
 This implements RED/GREEN validation **(1)** from
 [`AGENTS_BACKLOG/ansible_inventory-feat.md`](AGENTS_BACKLOG/ansible_inventory-feat.md).
-Sensor-liveness — validation **(2)** — is intentionally left for a follow-up;
-the sensor/service metadata it needs is already preserved in the inventory.
+Runtime-liveness — validation **(2)** — is now provided by the DSLR daemon
+provisioning: deploy the `rpi_zenoh_ros2_daemon` runtime to the Pis and prove a
+live MQTT heartbeat per Pi. See
+[`docs/daemon-provisioning.md`](docs/daemon-provisioning.md). The **native
+rmw_zenoh ROS 2 Image path** (downsampled `rgb8` `sensor_msgs/Image` on
+`/dslr/<camera_id>/image_raw`) is wired into the same role and validated with a
+plain-zenoh + `rosbags` CDR check — see
+[`docs/ros2-image-path.md`](docs/ros2-image-path.md) and the canonical router
+decision in [`docs/router-topology.md`](docs/router-topology.md).
 
 ## Source of truth
 
@@ -32,6 +39,12 @@ make inventory TOML=/path/to/edge-devices.toml  # explicit source
 The generator never invents IPs — it computes them from `subnet` + `octet`, so
 the committed inventory is fully reproducible from the TOML.
 
+**Host override:** when a device is reached by a name rather than its lease IP,
+set `ansible_host` on its `[[edge]]` entry to override the derived address (and
+`ssh_user` for the login). For example the `.96` IMX708 Pi is named `notbroken`
+and answers as `notbroken@notbroken.local`, so its entry carries
+`ansible_host = "notbroken.local"` and `ssh_user = "notbroken"`.
+
 ## Layout
 
 ```
@@ -39,14 +52,27 @@ ansible.cfg                  inventory path, fast-fail SSH timeouts
 inventory/
   hosts.yml                  GENERATED — hosts, derived IPs, groups, sensor/service vars
   group_vars/all.yml         probe timeouts + SSH defaults (hand-maintained policy)
+  group_vars/raspberry_pi.yml  ros2_publish overrides (router/domain/downsample bounds)
 playbooks/
   reachability.yml           ICMP + TCP probe for every device -> GREEN/RED table
   ssh_ping.yml               ansible.builtin.ping (shells) + raw echo (appliances)
+  deploy_daemon.yml          install+enable the zenoh DSLR daemon on raspberry_pi
+  validate_heartbeat.yml     subscribe to MQTT, GREEN/RED heartbeat per Pi
+  validate_ros2_image.yml    plain-zenoh subscribe, GREEN/RED rgb8 Image per camera Pi
+roles/
+  zenoh_daemon/              ship pi_runtime -> venv -> per-host config -> systemd
 scripts/
   generate_inventory.py      TOML -> inventory (the only place IPs are derived)
   check_reachability.sh      runs both playbooks, prints the report
+  validate_heartbeat.py      MQTT subscriber + GREEN/RED scorer (mosquitto_sub)
+  validate_ros2_image.py     plain-zenoh + rosbags CDR Image scorer (no ROS 2 needed)
 docs/
   reachability-report.md     a captured, honest GREEN/RED run
+  daemon-provisioning.md     how the DSLR daemon is deployed + validated
+  heartbeat-validation-report.md  a captured, honest heartbeat GREEN/RED run
+  ros2-image-path.md         native rmw_zenoh Image publish path + validator
+  router-topology.md         canonical rmw_zenoh router decision + evidence
+  ros2-image-validation-report.md  a captured, honest ROS2 image GREEN/RED run
 ```
 
 ## Groups

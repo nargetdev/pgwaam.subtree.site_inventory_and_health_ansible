@@ -1,0 +1,95 @@
+---
+# ===========================================================================
+# Validate the native rmw_zenoh ROS 2 Image path per camera-capable Pi, from
+# the control node (this macbook is on the LAN and reaches soma's router).
+#
+# Builds the expected pi -> image-topic map straight from the inventory using
+# the SAME camera_id derivation as roles/zenoh_daemon (a Pi with a dslr_gphoto2
+# sensor -> sanitized model; every other camera Pi -> hostname), so the
+# validator and the role can never drift. Then runs
+# scripts/validate_ros2_image.py which connects a PLAIN zenoh client to the
+# router, subscribes to <domain>/dslr/<camera_id>/image_raw/**, rosbags-CDR
+# decodes, and prints GREEN/RED per Pi + writes docs/ros2-image-validation-report.md.
+#
+#   ansible-playbook playbooks/validate_ros2_image.yml
+#   ansible-playbook playbooks/validate_ros2_image.yml -e require=discovery
+#   ansible-playbook playbooks/validate_ros2_image.yml -e duration=30 -e gate=true
+#
+# NOTE on honesty: real Image frames only flow on a capture trigger. With
+# `require=frames` (default) a quiet topic reads RED; with `require=discovery`
+# a topic whose publisher is merely *declared* on the router (liveliness) reads
+# GREEN. The report shows both signals either way — see the script docstring.
+# ===========================================================================
+- name: Validate ROS2 image path over rmw_zenoh
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    router_ip: "172.31.1.252"
+    router_port: 7447
+    domain_id: 0
+    duration: 15
+    require: frames          # frames | discovery
+    gate: false
+    report_path: "{{ playbook_dir }}/../docs/ros2-image-validation-report.md"
+    # Interpreter that has `zenoh` + `rosbags` (the daemon venv). No ROS 2 needed.
+    validator_python: "/Users/mswhiskers/pgwaam.subrepos/rpi_zenoh_ros2_daemon/pi_runtime/.venv/bin/python"
+    # Camera-capable Pis = raspberry_pi group members carrying a camera sensor.
+    cam_pis: "{{ groups['raspberry_pi'] | default([]) | sort }}"
+  tasks:
+    - name: Build expected pi -> image-topic map from inventory (mirrors role camera_id)
+      vars:
+        _sensors: "{{ hostvars[item].sensors | default([]) }}"
+        _dslr: "{{ (_sensors | selectattr('kind', 'equalto', 'dslr_gphoto2') | list | first) | default(None) }}"
+        _capable: "{{ (_sensors | selectattr('kind', 'in', ['dslr_gphoto2', 'imx708_stream']) | list | length) > 0 }}"
+        _camid: "{{ (_dslr.expected_model | regex_replace('[^A-Za-z0-9]+', '_') | trim('_')) if _dslr else item }}"
+      ansible.builtin.set_fact:
+        zd_img_expect: >-
+          {{ (zd_img_expect | default({}))
+             | combine({item: '/dslr/' ~ _camid ~ '/image_raw'})
+             if _capable else (zd_img_expect | default({})) }}
+      loop: "{{ cam_pis }}"
+
+    - name: Show what we will validate
+      ansible.builtin.debug:
+        msg: "expecting ROS2 images: {{ zd_img_expect | default({}) }}"
+
+    - name: Fail clearly if no camera-capable Pis were found
+      ansible.builtin.assert:
+        that: (zd_img_expect | default({})) | length > 0
+        fail_msg: "No camera-capable Pis in the inventory — nothing to validate."
+
+    - name: Subscribe via plain zenoh and score each Pi
+      ansible.builtin.command:
+        argv:
+          - "{{ validator_python }}"
+          - "{{ playbook_dir }}/../scripts/validate_ros2_image.py"
+          - "--router-ip"
+          - "{{ router_ip }}"
+          - "--router-port"
+          - "{{ router_port | string }}"
+          - "--domain-id"
+          - "{{ domain_id | string }}"
+          - "--duration"
+          - "{{ duration | string }}"
+          - "--require"
+          - "{{ require }}"
+          - "--expect-json"
+          - "{{ zd_img_expect | default({}) | to_json }}"
+          - "--report"
+          - "{{ report_path }}"
+          - "--gate"   # always set: rc=1 if any Pi RED; the play decides if that fails
+      register: _validate
+      changed_when: false
+      failed_when: _validate.rc not in [0, 1]
+
+    - name: Validation output
+      ansible.builtin.debug:
+        msg: "{{ _validate.stdout_lines }}"
+
+    - name: Gate on RED Pis (opt-in, -e gate=true)
+      ansible.builtin.assert:
+        that: _validate.rc == 0
+        fail_msg: "One or more camera-capable Pis are RED (no ROS2 image per --require {{ require }})."
+        success_msg: "All camera-capable Pis are GREEN (--require {{ require }})."
+      when: gate | bool

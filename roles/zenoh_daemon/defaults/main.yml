@@ -1,0 +1,61 @@
+---
+# roles/zenoh_daemon — install + run the rpi_zenoh_ros2_daemon pi_runtime on a Pi.
+#
+# Every value here is overridable from the inventory or the command line. The
+# per-host capture identity (camera id/model, backend) is DERIVED from the
+# inventory sensors in tasks/main.yml, so a Pi with a `dslr_gphoto2` sensor gets
+# the real gphoto2 backend and every other Pi gets the `mock` backend — the
+# heartbeat publishes either way, with or without a camera attached.
+
+# --- source of the deployable unit (control node) --------------------------
+# A tarball of `pi_runtime/` is built once on the control node and shipped to
+# each Pi (see playbooks/deploy_daemon.yml). Override zd_src_tarball to point at
+# a prebuilt archive.
+zd_src_tarball: "/tmp/pgwaam_pi_runtime.tar.gz"
+
+# --- install layout on the Pi ----------------------------------------------
+zd_base_dir: /opt/pgwaam
+zd_install_dir: "{{ zd_base_dir }}/zenoh-daemon"     # unpacked pi_runtime source
+zd_venv_dir: "{{ zd_base_dir }}/venv"                # isolated Python venv
+zd_config_dir: "{{ zd_base_dir }}/config"
+zd_config_path: "{{ zd_config_dir }}/{{ inventory_hostname }}.json"
+zd_captures_dir: "{{ zd_base_dir }}/captures"
+zd_service_name: pgwaam-zenoh-daemon
+zd_service_user: root                                # root: USB (gphoto2) + systemd
+
+# --- zenoh router (soma) — passed to the ROS 2 capture service -------------
+# CANONICAL rmw_zenoh router for the shop: soma on the LAN. Reconciled from two
+# disagreeing prior configs (Tailscale 100.97.33.27:17447 vs LAN
+# 172.31.1.252:7447) onto the proven-live LAN target — see docs/router-topology.md.
+zd_router_ip: "172.31.1.252"
+zd_router_port: 7447
+
+# --- native ROS 2 Image publish (rmw_zenoh) --------------------------------
+# Renders a `ros2_publish` block into each camera-capable Pi's config. This is a
+# SHARED CONTRACT with the daemon's pi_runtime ros2_publish block — keys/types
+# must match EXACTLY. The daemon publishes a downsampled rgb8 sensor_msgs/Image
+# on /dslr/<camera_id>/image_raw via rmw_zenoh; soma's router + foxglove_bridge
+# display it directly. Validate with playbooks/validate_ros2_image.yml.
+zd_ros2_publish_enabled: true
+# router_ip/router_port reuse the reconciled router target above (single source
+# of truth) but stay independently overridable per the contract.
+zd_ros2_router_ip: "{{ zd_router_ip }}"
+zd_ros2_router_port: "{{ zd_router_port }}"
+zd_ros2_domain_id: 0
+zd_ros2_encoding: "rgb8"
+zd_ros2_max_width: 640
+zd_ros2_max_height: 480
+zd_ros2_qos_reliability: "reliable"
+zd_ros2_qos_history_depth: 5
+
+# --- heartbeat -------------------------------------------------------------
+zd_heartbeat_interval_s: 5.0
+# MQTT mirror of the heartbeat. Broker default: soma 172.31.1.252:1883 (the
+# same broker the ESP32 fleet uses).
+zd_mqtt_enabled: true
+zd_mqtt_host: "172.31.1.252"
+zd_mqtt_port: 1883
+
+# --- persistence -----------------------------------------------------------
+zd_persistence_enabled: true
+zd_persistence_max_bytes: 754974720   # 720 MiB rolling buffer
