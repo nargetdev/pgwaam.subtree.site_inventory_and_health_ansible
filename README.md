@@ -13,7 +13,9 @@ rmw_zenoh ROS 2 Image path** (downsampled `rgb8` `sensor_msgs/Image` on
 `/dslr/<camera_id>/image_raw`) is wired into the same role and validated with a
 plain-zenoh + `rosbags` CDR check — see
 [`docs/ros2-image-path.md`](docs/ros2-image-path.md) and the canonical router
-decision in [`docs/router-topology.md`](docs/router-topology.md).
+decision in [`docs/router-topology.md`](docs/router-topology.md). Live IMX708
+frames are pushed to that path (raw `rgb8`, downsampled) and validated GREEN on
+`id1-cm5` — see [`docs/imx708-live-frames.md`](docs/imx708-live-frames.md).
 
 ## Source of truth
 
@@ -59,6 +61,7 @@ playbooks/
   deploy_daemon.yml          install+enable the zenoh DSLR daemon on raspberry_pi
   validate_heartbeat.yml     subscribe to MQTT, GREEN/RED heartbeat per Pi
   validate_ros2_image.yml    plain-zenoh subscribe, GREEN/RED rgb8 Image per camera Pi
+  run_imx708_pub.yml         ship+launch the live IMX708 rgb8 publisher on a camera Pi
 roles/
   zenoh_daemon/              ship pi_runtime -> venv -> per-host config -> systemd
 scripts/
@@ -66,6 +69,7 @@ scripts/
   check_reachability.sh      runs both playbooks, prints the report
   validate_heartbeat.py      MQTT subscriber + GREEN/RED scorer (mosquitto_sub)
   validate_ros2_image.py     plain-zenoh + rosbags CDR Image scorer (no ROS 2 needed)
+  imx708_zenoh_pub.py        capture IMX708 -> publish raw rgb8 Image over rmw_zenoh
 docs/
   reachability-report.md     a captured, honest GREEN/RED run
   daemon-provisioning.md     how the DSLR daemon is deployed + validated
@@ -73,6 +77,8 @@ docs/
   ros2-image-path.md         native rmw_zenoh Image publish path + validator
   router-topology.md         canonical rmw_zenoh router decision + evidence
   ros2-image-validation-report.md  a captured, honest ROS2 image GREEN/RED run
+  imx708-live-frames.md      live IMX708 frames over rmw_zenoh + captured GREEN proof
+  imx708-live-frames-report.md  a captured, honest live-frame GREEN run
 ```
 
 ## Groups
