@@ -1,89 +1,121 @@
 ---
 # ===========================================================================
-# feat::imx708-zenoh-pub-LIVE_FRAMES
+# feat::imx708-zenoh-pub-LIVE_FRAMES — provision the live IMX708 publisher
 #
-# Ship scripts/imx708_zenoh_pub.py to a camera Pi and launch it: capture LIVE
-# IMX708 frames and publish them as native rmw_zenoh sensor_msgs/Image — raw
-# downsampled rgb8, NOT JPEG — onto the shop router, where Foxglove and
-# playbooks/validate_ros2_image.yml can read them.
+# Ship scripts/imx708_zenoh_pub.py to each camera Pi and run it in a dedicated,
+# watchable tmux session: capture LIVE IMX708 frames and publish them as native
+# rmw_zenoh sensor_msgs/Image — raw downsampled rgb8, NOT JPEG — onto the shop
+# router, where Foxglove (:8765) and playbooks/validate_ros2_image.yml read them.
 #
-#   # run on id1-cm5 (default), camera 0, 320x240 @ 5Hz for 120s in background:
-#   ansible-playbook playbooks/run_imx708_pub.yml
-#   ansible-playbook playbooks/run_imx708_pub.yml -e duration=0          # forever
-#   ansible-playbook playbooks/run_imx708_pub.yml -e 'imx_hosts=imx708'  # whole group
-#   ansible-playbook playbooks/run_imx708_pub.yml -e camera=1 -e pub_topic=/ns_cam_id1b/image_raw
+#   ansible-playbook playbooks/run_imx708_pub.yml                       # whole imx708 group
+#   ansible-playbook playbooks/run_imx708_pub.yml -e imx_hosts=notbroken
+#   ansible-playbook playbooks/run_imx708_pub.yml -e duration=120       # bounded run
+#   ansible-playbook playbooks/run_imx708_pub.yml -e camera=1 -e pub_topic=/ns_cam_x/image_raw
 #
-# Then, from the control node:
-#   ansible-playbook playbooks/validate_ros2_image.yml \
-#       -e '{"cam_pis":["id1-cm5"]}'   # or just point validate_ros2_image.py at the topic
+# Per host the topic defaults to /ns_cam_<host>/image_raw (hostname sanitized to a
+# valid ROS name). Capture is via the SYSTEM picamera2; publish via the DAEMON
+# venv's zenoh_ros2_sdk + rosbags (different Python envs -> venv interpreter with
+# system dist-packages on PYTHONPATH). A camera PRECHECK skips any Pi with no
+# camera enumerated (honest: no fabricated stream). ignore_unreachable keeps a
+# powered-down Pi from hard-failing the run.
 #
-# Capture is via the SYSTEM picamera2; publish is via the DAEMON venv's
-# zenoh_ros2_sdk + rosbags. Those live in different Python envs, so we run the
-# venv interpreter with the system dist-packages on PYTHONPATH. ignore_unreachable
-# keeps a powered-down Pi from hard-failing the run.
+# Watch it:   ssh <user>@<host> 'tmux attach -t imx708-pub'   (Ctrl-b d to detach)
+# Stop it:    ssh <user>@<host> 'tmux kill-session -t imx708-pub'
+# Persistence: a tmux session does NOT survive reboot — wrap in a systemd unit
+# (like roles/zenoh_daemon) if you need always-on. See docs/imx708-live-frames.md.
 # ===========================================================================
-- name: Run the IMX708 live-frame rmw_zenoh publisher
-  hosts: "{{ imx_hosts | default('id1-cm5') }}"
+- name: Provision the IMX708 live-frame rmw_zenoh publisher
+  hosts: "{{ imx_hosts | default('imx708') }}"
   gather_facts: false
   ignore_unreachable: true
   vars:
-    # install layout (matches roles/zenoh_daemon)
-    zd_base_dir: /opt/pgwaam
     venv_python: "/opt/pgwaam/venv/bin/python"
     system_site: "/usr/lib/python3/dist-packages"   # picamera2 + libcamera live here
     script_dest: "/opt/pgwaam/imx708_zenoh_pub.py"
-    log_path: "/opt/pgwaam/imx708_pub.log"
-    # publisher knobs
+    launcher_dest: "/opt/pgwaam/run_imx708_pub.sh"
+    user_log: "/tmp/imx708_pub.log"                 # login-user writable; tmux tees here
+    session_name: "imx708-pub"
+    # publisher knobs (per-host topic derived from the hostname, ROS-name-safe)
+    cam_slug: "{{ inventory_hostname | regex_replace('[^A-Za-z0-9]+', '_') }}"
+    pub_topic: "/ns_cam_{{ cam_slug }}/image_raw"
+    frame_id: "ns_cam_{{ cam_slug }}"
     camera: 0
-    pub_topic: "/ns_cam_id1/image_raw"
-    frame_id: "ns_cam_id1"
     width: 320
     height: 240
     rate: 5
-    duration: 120                  # seconds; 0 = forever
+    duration: 0                       # 0 = forever (provisioned, watchable stream)
     router_ip: "172.31.1.252"
     router_port: 7447
     domain_id: 0
   tasks:
+    - name: Probe for an attached camera (honest precheck)
+      ansible.builtin.command: rpicam-hello --list-cameras
+      register: _cams
+      changed_when: false
+      failed_when: false
+
+    - name: Count enumerated cameras
+      ansible.builtin.set_fact:
+        cam_count: "{{ _cams.stdout_lines | select('match', '^[0-9]+ :') | list | length }}"
+
+    - name: Skip hosts with no camera
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: no camera enumerated — SKIPPING (rpicam-hello: '{{ _cams.stdout | trim }}')"
+      when: cam_count | int == 0
+
     - name: Ship the publisher script
       become: true
       ansible.builtin.copy:
         src: "{{ playbook_dir }}/../scripts/imx708_zenoh_pub.py"
         dest: "{{ script_dest }}"
         mode: "0755"
+      when: cam_count | int > 0
 
-    - name: Launch the live-frame publisher (detached background run)
+    - name: Install the per-host launcher
       become: true
-      ansible.builtin.shell:
-        # nohup + & detaches so the play returns immediately; the run self-stops
-        # after `duration` (unless 0). env -u drops a stray ZENOH override.
-        cmd: >-
-          nohup env -u ZENOH_CONFIG_OVERRIDE -u ZENOH_SESSION_CONFIG_URI
-          PYTHONPATH={{ system_site }}
-          {{ venv_python }} {{ script_dest }}
-          --camera {{ camera }} --topic {{ pub_topic }} --frame-id {{ frame_id }}
-          --width {{ width }} --height {{ height }} --rate {{ rate }}
-          --duration {{ duration }}
-          --router-ip {{ router_ip }} --router-port {{ router_port }}
-          --domain-id {{ domain_id }}
-          > {{ log_path }} 2>&1 &
-      async: 5
-      poll: 0
+      ansible.builtin.copy:
+        dest: "{{ launcher_dest }}"
+        mode: "0755"
+        content: |
+          #!/bin/bash
+          # GENERATED by playbooks/run_imx708_pub.yml for {{ inventory_hostname }}.
+          export LC_ALL=C
+          unset ZENOH_CONFIG_OVERRIDE ZENOH_SESSION_CONFIG_URI
+          export PYTHONPATH={{ system_site }}
+          exec {{ venv_python }} {{ script_dest }} \
+            --camera {{ camera }} --topic {{ pub_topic }} --frame-id {{ frame_id }} \
+            --width {{ width }} --height {{ height }} --rate {{ rate }} \
+            --duration {{ duration }} \
+            --router-ip {{ router_ip }} --router-port {{ router_port }} \
+            --domain-id {{ domain_id }}
+      when: cam_count | int > 0
+
+    - name: (Re)start the publisher in a dedicated tmux session (idempotent)
+      ansible.builtin.shell: |
+        tmux kill-session -t {{ session_name }} 2>/dev/null || true
+        pkill -f '[i]mx708_zenoh_pub' 2>/dev/null || true
+        sleep 1
+        tmux new-session -d -s {{ session_name }} '{{ launcher_dest }} 2>&1 | tee {{ user_log }}; echo PUBLISHER_EXITED; exec bash'
+      when: cam_count | int > 0
       changed_when: true
 
-    - name: Give the camera + zenoh session a moment to come up
+    - name: Give the camera + zenoh session a moment to come up (cold msg-def load)
       ansible.builtin.wait_for:
-        timeout: 6
+        timeout: 22
       delegate_to: localhost
       become: false
+      when: cam_count | int > 0
 
-    - name: Show the first publisher log lines
-      become: true
-      ansible.builtin.command: "tail -n 8 {{ log_path }}"
+    - name: Read back the live publisher log
+      ansible.builtin.command: "tail -n 30 {{ user_log }}"
       register: _publog
       changed_when: false
       failed_when: false
+      when: cam_count | int > 0
 
-    - name: Publisher startup
+    - name: Publisher startup (camera Pis)
       ansible.builtin.debug:
-        msg: "{{ _publog.stdout_lines | reject('search', 'it/s') | list }}"
+        msg: >-
+          {{ inventory_hostname }} -> {{ pub_topic }} | tmux '{{ session_name }}' |
+          {{ (_publog.stdout_lines | default([]) | select('match', '.*\\[imx708\\].*') | list)[-4:] }}
+      when: cam_count | int > 0

@@ -1,0 +1,19 @@
+[Unit]
+Description=Read-only tmux monitor ({{ imxp_monitor_session }}) for the IMX708 raw publisher log
+Documentation=https://github.com/nargetdev/pgwaam.subtree.site_inventory_and_health_ansible
+After={{ imxp_service }}@{{ imxp_camera }}.service
+Wants={{ imxp_service }}@{{ imxp_camera }}.service
+
+[Service]
+# Recreate a detached tmux session that just tails the publisher log. It is
+# read-only by nature (a log tail); attach with:
+#   tmux attach -t {{ imxp_monitor_session }}      (Ctrl-b d to detach)
+Type=oneshot
+RemainAfterExit=yes
+User={{ imxp_monitor_user }}
+ExecStartPre=-/usr/bin/tmux kill-session -t {{ imxp_monitor_session }}
+ExecStart=/usr/bin/tmux new-session -d -s {{ imxp_monitor_session }} "tail -n 200 -F {{ imxp_log_path }}"
+ExecStop=-/usr/bin/tmux kill-session -t {{ imxp_monitor_session }}
+
+[Install]
+WantedBy=multi-user.target

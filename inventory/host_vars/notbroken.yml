@@ -1,0 +1,11 @@
+---
+# Per-host overrides for the IMX708 raw publisher (roles/imx708_publisher).
+imxp_camera: 0
+imxp_topic: "/ns_cam_notbroken/image_raw"
+imxp_frame_id: "ns_cam_notbroken"
+# Both cameras are normally held by notbroken's own pgwaam-imx708@ daemon (plain
+# zenoh frames/monitor, not rmw_zenoh image_raw); free them for the raw publisher.
+# Restore with: sudo systemctl enable --now pgwaam-imx708@0 pgwaam-imx708@1
+imxp_stop_conflicting:
+  - "pgwaam-imx708@0"
+  - "pgwaam-imx708@1"

@@ -1,0 +1,100 @@
+---
+# Provision the IMX708 raw-frame publisher as a persistent systemd service +
+# a read-only tmux log monitor. Assumes /opt/pgwaam/venv (from roles/zenoh_daemon)
+# and system picamera2 are present (the deploy playbook prechecks the camera).
+
+- name: Stop + disable conflicting camera owners (reversible — see role defaults)
+  become: true
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop: "{{ imxp_stop_conflicting }}"
+  failed_when: false
+
+- name: Stop our own service + any ad-hoc tmux publisher before reinstalling
+  become: true
+  ansible.builtin.shell: |
+    systemctl stop {{ imxp_service }}@{{ imxp_camera }}.service 2>/dev/null || true
+    tmux kill-session -t imx708-pub 2>/dev/null || true
+    pkill -f '[i]mx708_zenoh_pub' 2>/dev/null || true
+    sleep 1
+  changed_when: false
+
+- name: Ensure base dir exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ imxp_base_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Ship the publisher script
+  become: true
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../../scripts/imx708_zenoh_pub.py"
+    dest: "{{ imxp_script_dest }}"
+    mode: "0755"
+
+- name: Install the env-bridging launcher
+  become: true
+  ansible.builtin.template:
+    src: imx708-pub-launch.sh.j2
+    dest: "{{ imxp_launch_dest }}"
+    mode: "0755"
+
+- name: Install the per-camera EnvironmentFile
+  become: true
+  ansible.builtin.template:
+    src: imx708-pub.env.j2
+    dest: "{{ imxp_base_dir }}/imx708-pub@{{ imxp_camera }}.env"
+    mode: "0644"
+
+- name: Install the publisher systemd unit (templated per camera)
+  become: true
+  ansible.builtin.template:
+    src: pgwaam-imx708-pub@.service.j2
+    dest: "/etc/systemd/system/{{ imxp_service }}@.service"
+    mode: "0644"
+
+- name: Install the read-only tmux log-monitor unit
+  become: true
+  ansible.builtin.template:
+    src: pgwaam-imx708-logs.service.j2
+    dest: "/etc/systemd/system/{{ imxp_monitor_unit }}.service"
+    mode: "0644"
+
+- name: Enable + (re)start the raw publisher service
+  become: true
+  ansible.builtin.systemd_service:
+    name: "{{ imxp_service }}@{{ imxp_camera }}.service"
+    enabled: true
+    state: restarted
+    daemon_reload: true
+
+- name: Enable + (re)start the tmux log monitor ({{ imxp_monitor_session }})
+  become: true
+  ansible.builtin.systemd_service:
+    name: "{{ imxp_monitor_unit }}.service"
+    enabled: true
+    state: restarted
+    daemon_reload: true
+
+- name: Wait for the camera + zenoh session to come up (cold msg-def load)
+  ansible.builtin.wait_for:
+    timeout: 22
+  delegate_to: localhost
+  become: false
+
+- name: Read back the live publisher log
+  become: true
+  ansible.builtin.command: "tail -n 40 {{ imxp_log_path }}"
+  register: _imxp_log
+  changed_when: false
+  failed_when: false
+
+- name: Publisher status
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} -> {{ imxp_topic }} |
+      service {{ imxp_service }}@{{ imxp_camera }} | monitor tmux '{{ imxp_monitor_session }}' |
+      {{ (_imxp_log.stdout_lines | default([]) | select('match', '.*\\[imx708\\].*') | list)[-4:] }}

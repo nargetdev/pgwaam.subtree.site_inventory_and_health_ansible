@@ -9,7 +9,9 @@ GREEN-for-real on a camera Pi, complementing the `ros2_publish` provisioning in
 [`ros2-image-path.md`](ros2-image-path.md).
 
 - publisher: [`scripts/imx708_zenoh_pub.py`](../scripts/imx708_zenoh_pub.py)
-- run it: [`playbooks/run_imx708_pub.yml`](../playbooks/run_imx708_pub.yml)
+- persistent provisioning (systemd + tmux monitor): [`roles/imx708_publisher`](../roles/imx708_publisher)
+  via [`playbooks/provision_imx708_pub.yml`](../playbooks/provision_imx708_pub.yml)
+- ad-hoc run (tmux, bounded): [`playbooks/run_imx708_pub.yml`](../playbooks/run_imx708_pub.yml)
 - captured run: [`imx708-live-frames-report.md`](imx708-live-frames-report.md)
 - router decision: [`router-topology.md`](router-topology.md)
 
@@ -39,56 +41,89 @@ PYTHONPATH=/usr/lib/python3/dist-packages \
     --rate 5 --duration 120 --router-ip 172.31.1.252 --router-port 7447
 ```
 
-The playbook ships the script to `/opt/pgwaam/` and launches it detached:
-
-```bash
-ansible-playbook playbooks/run_imx708_pub.yml                 # id1-cm5, 320x240@5Hz, 120s
-ansible-playbook playbooks/run_imx708_pub.yml -e duration=0   # run forever
-ansible-playbook playbooks/run_imx708_pub.yml -e camera=1 -e pub_topic=/ns_cam_id1b/image_raw
-```
-
-> **Topic name:** `/ns_cam_id1/image_raw` is the explicitly requested target and is
-> the default. The generated inventory models id1-cm5's cameras as `/cam2` and
-> `/cam3`; override `-e pub_topic=/cam2/image_raw -e frame_id=cam2` to match that
-> convention instead. `image_raw` carries the **raw** `Image` (a sibling
+> **Topic name:** `/ns_cam_<host>/image_raw` (sanitized hostname) is the default;
+> `id1-cm5` keeps `/ns_cam_id1/image_raw` via its host_vars. The generated
+> inventory models id1-cm5's cameras as `/cam2`/`/cam3` — override `imxp_topic` to
+> match if desired. `image_raw` carries the **raw** `Image` (a sibling
 > `image_raw/compressed` would carry JPEG — deliberately not used here).
 
-## Captured result — LIVE, GREEN with real frames (2026-06-04)
+## Two ways to run it
 
-Publisher on `id1-cm5` (IMX708 camera 0), validated from the control node
-(macbook, on the LAN) with a plain-zenoh + `rosbags` CDR subscriber:
+**Persistent (systemd) — provisioning, survives reboot.** `roles/imx708_publisher`
+installs the script, an env-bridging launcher, a per-camera `EnvironmentFile`, a
+templated `pgwaam-imx708-pub@<cam>.service` (`Restart=on-failure`, enabled at
+boot), and a read-only tmux monitor unit `pgwaam-imx708-logs.service` that keeps a
+`ZENOH_DAEMON__LOGS` session tailing the log. Per-host settings (topic, which
+conflicting camera service to free) live in `inventory/host_vars/<host>.yml`.
 
-**Pi side** (`scripts/imx708_zenoh_pub.py`):
-```
-[imx708] camera=0 -> topic /ns_cam_id1/image_raw
-[imx708] keyexpr   = 0/ns_cam_id1/image_raw/sensor_msgs::msg::dds_::Image_/RIHS01_d31d41a9…
-[imx708] frame #1   320x240 rgb8 mean(rgb)=(99,92,90) seq~1
-[imx708] frame #301 320x240 rgb8 mean(rgb)=(98,91,89) seq~301
-```
-The per-frame `mean(rgb)` drifts frame-to-frame (98→96 / 89→87 / 88→89) — real
-sensor noise + auto-exposure, i.e. genuinely **live**, not a static test pattern.
-
-**Control node** (`scripts/validate_ros2_image.py`, strict `--require frames`):
-```
-GREEN id1-cm5  /ns_cam_id1/image_raw  frames=59  disc=Y \
-      [320x240 rgb8 step=960 bytes=230400] fresh rgb8 Image decoded
-GREEN: 1/1 camera-capable Pis (require=frames)
+```bash
+ansible-playbook playbooks/provision_imx708_pub.yml                  # imx708 group
+ansible-playbook playbooks/provision_imx708_pub.yml -e imx_hosts=id1-cm5
+make validate-ros2-image    # or scripts/validate_ros2_image.py per topic
 ```
 
-`bytes=230400` = 320·240·3, i.e. a full raw rgb8 frame round-tripped over
-rmw_zenoh and CDR-decoded. Auto-generated artifact:
+Watch / manage on a Pi:
+```bash
+ssh <user>@<host> 'tmux attach -t ZENOH_DAEMON__LOGS'   # Ctrl-b d to detach
+ssh <user>@<host> 'systemctl status pgwaam-imx708-pub@0'
+```
+
+**Ad-hoc (tmux, bounded) — quick demo.** `run_imx708_pub.yml` ships the script and
+launches it in a watchable `imx708-pub` tmux session for `--duration` seconds:
+
+```bash
+ansible-playbook playbooks/run_imx708_pub.yml -e imx_hosts=notbroken -e duration=120
+```
+
+Both playbooks **precheck the camera** and honestly skip a Pi with none attached.
+
+### Freeing a busy camera (the cameras already have owners)
+
+A camera is exclusive, and both shop camera Pis ship with their own camera owner:
+- **id1-cm5**: `picamera2-streamer@0/@1` (systemd HTTP **MJPEG/JPEG** on :8000/:8001).
+- **notbroken**: `pgwaam-imx708@0/@1` (plain-zenoh `imx708/<id>/frames`+`/monitor`,
+  **not** rmw_zenoh `image_raw`).
+
+The role **stops + disables** the conflicting unit named in host_vars (so it does
+not fight for the sensor at boot) before starting the raw publisher. This is
+reversible — restore the original owner with:
+
+```bash
+ssh id1-cm5@id1-cm5    'sudo systemctl enable --now picamera2-streamer@0'
+ssh notbroken@notbroken.local 'sudo systemctl enable --now pgwaam-imx708@0 pgwaam-imx708@1'
+```
+
+## Fleet status (provisioned 2026-06-05, router `172.31.1.252:7447`)
+
+| Pi | camera | result |
+| --- | --- | --- |
+| **id1-cm5** | IMX708 cam 0 | 🟢 GREEN — `pgwaam-imx708-pub@0` (systemd) → `/ns_cam_id1/image_raw`; freed `picamera2-streamer@0` |
+| **notbroken** | IMX708 cam 0 | 🟢 GREEN — `pgwaam-imx708-pub@0` (systemd) → `/ns_cam_notbroken/image_raw`; freed `pgwaam-imx708@0/@1` |
+| **id2-rpi4** | none | ⚪ skipped — `rpicam-hello`: *"No cameras available!"* (no camera attached) |
+
+Control-node validation (`scripts/validate_ros2_image.py`, strict `--require frames`):
+```
+GREEN id1-cm5    /ns_cam_id1/image_raw        frames=50 disc=Y [320x240 rgb8 step=960 bytes=230400]
+GREEN notbroken  /ns_cam_notbroken/image_raw  frames=50 disc=Y [320x240 rgb8 step=960 bytes=230400]
+GREEN: 2/2 camera-capable Pis (require=frames)
+```
+`bytes=230400` = 320·240·3 — a full raw rgb8 frame round-tripped over rmw_zenoh and
+CDR-decoded. Per-frame `mean(rgb)` drifts frame-to-frame (real AE/noise), i.e.
+genuinely **live**. Both `pgwaam-imx708-pub@0` and `pgwaam-imx708-logs` are
+`systemctl is-enabled` = **enabled** on both Pis, and the freed camera services are
+**disabled**. Auto-generated artifact:
 [`imx708-live-frames-report.md`](imx708-live-frames-report.md).
 
 ## Notes / follow-ups
 
-- **Not persistent.** The publisher runs for `--duration` then exits (default
-  120 s). To run it as a managed service, wrap it in a systemd unit like
-  `roles/zenoh_daemon`'s (`Restart=on-failure`); left out here to keep the change
-  focused on *getting live frames flowing + validated*.
+- **Persistence:** units are `enabled` at boot (verified via `systemctl is-enabled`);
+  not yet reboot-tested in this session. The log grows unbounded (`append:`) — add
+  logrotate if it runs long-term.
 - **Channel order** assumes picamera2 `RGB888` is B,G,R in memory (documented
   behaviour) and reverses it. If Foxglove shows swapped colours, drop the
   `[:, :, ::-1]` reverse in `imx708_zenoh_pub.py`.
-- The second IMX708 (`--camera 1`) and the Lepton are available for additional
-  topics; only camera 0 → `/ns_cam_id1/image_raw` was exercised here.
-- Camera access is exclusive — stop a running publisher (`pkill -f
-  imx708_zenoh_pub`) before starting another on the same camera.
+- The second IMX708 (`--camera 1`) and the Lepton are free for additional topics;
+  only camera 0 was provisioned per host. Add a `pgwaam-imx708-pub@1` instance
+  (own env file + topic) to stream the second camera.
+- id2-rpi4 is in the `imx708` inventory group but has no camera attached — it needs
+  hardware before it can stream.

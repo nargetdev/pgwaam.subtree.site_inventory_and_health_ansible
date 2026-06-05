@@ -1,0 +1,38 @@
+---
+# roles/imx708_publisher — run scripts/imx708_zenoh_pub.py as a PERSISTENT
+# systemd service that publishes LIVE raw rgb8 rmw_zenoh sensor_msgs/Image
+# (NOT jpeg) from a Pi IMX708, plus a read-only tmux session that tails the
+# service log for easy monitoring (survives reboot via its own unit).
+#
+# Capture uses the SYSTEM picamera2; publish uses the daemon venv's
+# zenoh_ros2_sdk + rosbags (different Python envs -> venv interpreter with the
+# system dist-packages on PYTHONPATH; see imx708-pub-launch.sh.j2).
+
+imxp_base_dir: /opt/pgwaam
+imxp_venv_python: /opt/pgwaam/venv/bin/python
+imxp_system_site: /usr/lib/python3/dist-packages
+imxp_script_dest: /opt/pgwaam/imx708_zenoh_pub.py
+imxp_launch_dest: /opt/pgwaam/imx708-pub-launch.sh
+imxp_log_path: /opt/pgwaam/imx708-pub.log
+
+# --- publisher knobs (per-host topic derived from the hostname, ROS-name-safe) -
+imxp_camera: 0
+imxp_cam_slug: "{{ inventory_hostname | regex_replace('[^A-Za-z0-9]+', '_') }}"
+imxp_topic: "/ns_cam_{{ imxp_cam_slug }}/image_raw"
+imxp_frame_id: "ns_cam_{{ imxp_cam_slug }}"
+imxp_width: 320
+imxp_height: 240
+imxp_rate: 5
+imxp_router_ip: "172.31.1.252"
+imxp_router_port: 7447
+imxp_domain_id: 0
+
+# --- systemd + monitor --------------------------------------------------------
+imxp_service: pgwaam-imx708-pub            # templated unit: pgwaam-imx708-pub@<cam>
+imxp_monitor_unit: pgwaam-imx708-logs
+imxp_monitor_session: ZENOH_DAEMON__LOGS  # `ssh <pi> tmux attach -t ZENOH_DAEMON__LOGS`
+imxp_monitor_user: "{{ ansible_user }}"   # owns the tmux session so you can attach
+
+# systemd units that currently hold the camera and must be stopped+disabled so
+# they don't fight for the sensor at boot. REVERSIBLE: `systemctl enable --now <unit>`.
+imxp_stop_conflicting: []

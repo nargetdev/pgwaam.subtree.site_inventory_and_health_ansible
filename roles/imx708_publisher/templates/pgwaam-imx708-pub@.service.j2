@@ -1,0 +1,21 @@
+[Unit]
+Description=PGWAAM IMX708 raw rgb8 rmw_zenoh publisher (camera %i)
+Documentation=https://github.com/nargetdev/pgwaam.subtree.site_inventory_and_health_ansible
+After=network-online.target
+Wants=network-online.target
+# Keep retrying forever even if the camera or router is briefly absent.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# Per-camera knobs (CAMERA/TOPIC/FRAME_ID/...). %i selects the camera instance.
+EnvironmentFile={{ imxp_base_dir }}/imx708-pub@%i.env
+ExecStart={{ imxp_launch_dest }}
+Restart=on-failure
+RestartSec=5
+# Append stdout/stderr to a world-readable log the tmux monitor tails.
+StandardOutput=append:{{ imxp_log_path }}
+StandardError=append:{{ imxp_log_path }}
+
+[Install]
+WantedBy=multi-user.target

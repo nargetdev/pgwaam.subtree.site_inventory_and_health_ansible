@@ -61,9 +61,11 @@ playbooks/
   deploy_daemon.yml          install+enable the zenoh DSLR daemon on raspberry_pi
   validate_heartbeat.yml     subscribe to MQTT, GREEN/RED heartbeat per Pi
   validate_ros2_image.yml    plain-zenoh subscribe, GREEN/RED rgb8 Image per camera Pi
-  run_imx708_pub.yml         ship+launch the live IMX708 rgb8 publisher on a camera Pi
+  run_imx708_pub.yml         ad-hoc tmux run of the live IMX708 rgb8 publisher
+  provision_imx708_pub.yml   install the IMX708 raw publisher as a systemd service + tmux monitor
 roles/
   zenoh_daemon/              ship pi_runtime -> venv -> per-host config -> systemd
+  imx708_publisher/          IMX708 raw rgb8 publisher as systemd svc + ZENOH_DAEMON__LOGS tmux monitor
 scripts/
   generate_inventory.py      TOML -> inventory (the only place IPs are derived)
   check_reachability.sh      runs both playbooks, prints the report

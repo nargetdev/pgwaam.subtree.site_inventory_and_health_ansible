@@ -4,9 +4,9 @@
 > subscribe + rosbags CDR decode against the live shop router. Refresh:
 > `ansible-playbook playbooks/validate_ros2_image.yml`
 
-- captured: 2026-06-04 18:32:36 PDT
+- captured: 2026-06-05 12:43:03 PDT
 - router: `172.31.1.252:7447` (domain 0)
-- window: 12s (requested 12s), expected encoding `rgb8`
+- window: 10s (requested 10s), expected encoding `rgb8`
 - gate level: `--require frames`
 
 A Pi is GREEN when a fresh `rgb8` `sensor_msgs/msg/Image` decoded during the
@@ -16,7 +16,8 @@ flow on a capture trigger, so `discovered` without `frames` is reported honestly
 
 | status | pi | topic | frames | discovered | last frame | note |
 | --- | --- | --- | --- | --- | --- | --- |
-| 🟢 GREEN | `id1-cm5` | `/ns_cam_id1/image_raw` | 59 | yes | `320x240 rgb8 step=960 bytes=230400` | fresh rgb8 Image decoded |
+| 🟢 GREEN | `id1-cm5` | `/ns_cam_id1/image_raw` | 50 | yes | `320x240 rgb8 step=960 bytes=230400` | fresh rgb8 Image decoded |
+| 🟢 GREEN | `notbroken` | `/ns_cam_notbroken/image_raw` | 50 | yes | `320x240 rgb8 step=960 bytes=230400` | fresh rgb8 Image decoded |
 
-**GREEN: 1/1 camera-capable Pis (`--require frames`).**
+**GREEN: 2/2 camera-capable Pis (`--require frames`).**
 

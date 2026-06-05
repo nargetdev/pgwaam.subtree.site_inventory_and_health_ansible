@@ -1,0 +1,11 @@
+---
+# Per-host overrides for the IMX708 raw publisher (roles/imx708_publisher).
+# id1-cm5 keeps the original topic the operator watches in Foxglove.
+imxp_camera: 0
+imxp_topic: "/ns_cam_id1/image_raw"
+imxp_frame_id: "ns_cam_id1"
+# Camera 0 is normally held by the HTTP MJPEG (jpeg) streamer; free it so the
+# native raw-rgb8 publisher can capture. cam1 (:8001) MJPEG is left running.
+# Restore with: sudo systemctl enable --now picamera2-streamer@0
+imxp_stop_conflicting:
+  - "picamera2-streamer@0"

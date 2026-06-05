@@ -1,0 +1,44 @@
+---
+# ===========================================================================
+# feat::imx708-zenoh-pub-LIVE_FRAMES — PERSISTENT provisioning (systemd)
+#
+# Install the IMX708 raw-rgb8 rmw_zenoh publisher as a systemd service
+# (Restart=on-failure, enabled at boot) on each camera-capable Pi, plus a
+# read-only tmux log monitor (session ZENOH_DAEMON__LOGS) that also survives
+# reboot via its own unit. Per-host settings (topic, which conflicting camera
+# service to free) live in inventory/host_vars/<host>.yml.
+#
+#   ansible-playbook playbooks/provision_imx708_pub.yml                    # imx708 group
+#   ansible-playbook playbooks/provision_imx708_pub.yml -e imx_hosts=id1-cm5
+#
+# A camera PRECHECK skips any Pi with no camera enumerated (honest: no
+# fabricated stream). Validate after with `make validate-ros2-image` or
+# scripts/validate_ros2_image.py against each host's topic.
+#
+# Watch:   ssh <user>@<host> 'tmux attach -t ZENOH_DAEMON__LOGS'  (Ctrl-b d to detach)
+# Status:  ssh <user>@<host> 'systemctl status pgwaam-imx708-pub@0'
+# Restore a stopped camera service: ssh <user>@<host> 'sudo systemctl enable --now <unit>'
+# ===========================================================================
+- name: Provision the IMX708 raw publisher as a persistent systemd service
+  hosts: "{{ imx_hosts | default('imx708') }}"
+  gather_facts: false
+  ignore_unreachable: true
+  pre_tasks:
+    - name: Probe for an attached camera (honest precheck)
+      ansible.builtin.command: rpicam-hello --list-cameras
+      register: _cams
+      changed_when: false
+      failed_when: false
+
+    - name: Count enumerated cameras
+      ansible.builtin.set_fact:
+        cam_count: "{{ _cams.stdout_lines | select('match', '^[0-9]+ :') | list | length }}"
+
+    - name: Note skipped (no camera) hosts
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: no camera enumerated — SKIPPING (rpicam-hello: '{{ _cams.stdout | trim }}')"
+      when: cam_count | int == 0
+
+  roles:
+    - role: imx708_publisher
+      when: cam_count | int > 0
