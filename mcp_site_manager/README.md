@@ -67,10 +67,15 @@ doc for live examples of all four refusals.
 
 ## Run it
 
+> **Use `uv` for everything** (install/run/test) — never bare `python`/`pip`.
+> See the repo-root [`CLAUDE.md`](../CLAUDE.md). Bare `python -m mcp_site_manager`
+> fails with `ModuleNotFoundError: No module named 'mcp'`.
+
 ```bash
-# needs python>=3.10 with `mcp`, plus a working `ansible-core>=2.16` on PATH
-python -m mcp_site_manager           # stdio transport
-# or, via the repo Makefile:
+# needs python>=3.10 with `mcp`, plus a working `ansible-core>=2.16`
+# uv builds/syncs the locked env (mcp_site_manager/uv.lock) automatically:
+uv run --project mcp_site_manager python -m mcp_site_manager   # stdio transport
+# or, via the repo Makefile (also uv-backed):
 make mcp-site-manager
 ```
 
@@ -96,8 +101,8 @@ Any MCP client that speaks stdio can launch it. Example (Claude Desktop /
 {
   "mcpServers": {
     "pgwaam-site-manager": {
-      "command": "python",
-      "args": ["-m", "mcp_site_manager"],
+      "command": "uv",
+      "args": ["run", "--project", "mcp_site_manager", "python", "-m", "mcp_site_manager"],
       "cwd": "/path/to/pgwaam.subtree.site_inventory_and_health_ansible",
       "env": {
         "PGWAAM_SITE_REPO": "/path/to/pgwaam.subtree.site_inventory_and_health_ansible",
@@ -114,7 +119,7 @@ Claude Code CLI equivalent:
 ```bash
 claude mcp add pgwaam-site-manager \
   --env PGWAAM_SITE_REPO=/path/to/repo \
-  -- python -m mcp_site_manager
+  -- uv run --project /path/to/repo/mcp_site_manager python -m mcp_site_manager
 ```
 
 ### Suggested agent operating procedure
@@ -128,5 +133,5 @@ claude mcp add pgwaam-site-manager \
 
 [`smoke_client.py`](smoke_client.py) is a self-contained stdio client that spawns
 the server, lists tools, and exercises the read/provision/firmware/safety paths.
-Run `python -m mcp_site_manager.smoke_client`; its captured output is the source
+Run `uv run --project mcp_site_manager python -m mcp_site_manager.smoke_client`; its captured output is the source
 of [`../docs/site-manager-mcp.md`](../docs/site-manager-mcp.md).

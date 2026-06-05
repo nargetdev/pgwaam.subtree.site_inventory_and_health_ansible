@@ -61,14 +61,16 @@ inventory, so validation and inventory cannot drift.
 
 ## Run it
 
-```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-. .venv/bin/activate
+Use `uv` for everything (see [`../CLAUDE.md`](../CLAUDE.md)) — the system
+`ansible` on the control node is broken, so run via a `uv`-managed env:
 
-ansible-playbook playbooks/deploy_daemon.yml          # whole raspberry_pi group
-ansible-playbook playbooks/deploy_daemon.yml --limit pi3m50
-ansible-playbook playbooks/validate_heartbeat.yml     # ~20s MQTT GREEN/RED report
-ansible-playbook playbooks/validate_heartbeat.yml -e duration=30 -e gate=true  # fail on RED
+```bash
+uv venv .venv && uv pip install -r requirements.txt
+
+uv run ansible-playbook playbooks/deploy_daemon.yml          # whole raspberry_pi group
+uv run ansible-playbook playbooks/deploy_daemon.yml --limit pi3m50
+uv run ansible-playbook playbooks/validate_heartbeat.yml     # ~20s MQTT GREEN/RED report
+uv run ansible-playbook playbooks/validate_heartbeat.yml -e duration=30 -e gate=true  # fail on RED
 ```
 
 **Graceful degradation:** the deploy targets `raspberry_pi` with

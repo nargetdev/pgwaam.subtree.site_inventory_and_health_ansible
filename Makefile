@@ -19,7 +19,7 @@ help:
 # Regenerate the committed inventory from the TOML source of truth.
 # Honors PGWAAM_STATE_DIR; pass TOML=/path/to/edge-devices.toml to override.
 inventory:
-	python3 scripts/generate_inventory.py $(if $(TOML),--toml $(TOML),)
+	uv run python scripts/generate_inventory.py $(if $(TOML),--toml $(TOML),)
 
 check:
 	ansible-inventory --graph >/dev/null && echo "inventory OK"
@@ -60,7 +60,7 @@ flash-firmware:
 
 # Run the site-manager control-plane MCP server (stdio). See mcp_site_manager/README.md.
 mcp-site-manager:
-	python3 -m mcp_site_manager
+	uv run --project mcp_site_manager python -m mcp_site_manager
 
 graph:
 	ansible-inventory --graph --vars
